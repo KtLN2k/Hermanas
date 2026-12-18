@@ -21,8 +21,8 @@ export function resize() {
   E.W = window.innerWidth; E.H = window.innerHeight;
   E.canvas.width = Math.round(E.W * E.dpr);
   E.canvas.height = Math.round(E.H * E.dpr);
-  // base zoom: show roughly 560 world px of height, a little more on big screens
-  const base = E.H / 560;
+  // base zoom: show roughly 480 world px of height
+  const base = E.H / 480;
   E.cam.zoom = Math.max(0.55, Math.min(1.6, base)) * E.cam.userZoom;
   lightCanvas = null;
 }
@@ -47,6 +47,7 @@ export async function loadAssets(progress) {
   const list = [];
   for (const [k, v] of Object.entries(atlas)) list.push([k, v.image]);
   for (const p of ['abigail', 'arbel', 'aviya', 'dudidu']) list.push(['portrait_' + p, `assets/img/portrait_${p}.png`]);
+  for (const p of ['abigail', 'arbel', 'aviya']) list.push(['battle_' + p, `assets/img/battle_${p}.png`]);
   let done = 0;
   await Promise.all(list.map(async ([k, src]) => {
     E.img[k] = await loadImage(src);

@@ -18,7 +18,8 @@ Frames are then scaled so all sheets of a character share one size, anchored at 
 (x = centre of the head, y = lowest solid pixel), and shelf-packed.
 
 Usage:  python3 tools/build_sprites.py [--debug]
-Output: assets/sprites/<name>.png, assets/sprites/atlas.json, assets/img/portrait_<name>.png
+Output: assets/sprites/<name>.png, assets/sprites/atlas.json, assets/img/portrait_<name>.png,
+        assets/img/battle_<name>.png
 """
 import json
 import os
@@ -105,6 +106,8 @@ ANIMS = {
 }
 
 # Where the face is in the pose frame, for HUD portraits (fractions of the frame).
+# Row 3 frame of eight_directions used as the battle pose (3/4 view facing right).
+BATTLE = {"abigail": 3, "arbel": 3, "aviya": 3}
 PORTRAIT = {"abigail": 0.15, "arbel": 0.16, "aviya": 0.19, "dudidu": 0.24}
 
 EIGHT = np.ones((3, 3), bool)
@@ -352,6 +355,12 @@ def build(char, debug=False):
     top = max(0, face_y - side // 2)
     por = pim.crop((cx - side // 2, top, cx + side // 2, top + side)).convert("RGBa").resize((128, 128), Image.LANCZOS).convert("RGBA")
     por.save(os.path.join(IMG, "portrait_%s.png" % char), optimize=True)
+
+    # high-res 3/4 view for battles (faces right, drawn flipped)
+    if char in BATTLE:
+        rgba, _ = cut(char, "eight_directions", 3, BATTLE[char])
+        bim = to_image(rgba)
+        bim.crop(bim.getbbox()).save(os.path.join(IMG, "battle_%s.png" % char), optimize=True)
 
     return {"image": "assets/sprites/%s.png" % char, "frames": out_frames, "anims": anims,
             "faces": "left" if char == "dudidu" else "right"}
