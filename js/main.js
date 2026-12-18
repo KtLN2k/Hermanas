@@ -19,7 +19,6 @@ async function boot() {
   initTouch();
   UI.initDialog();
   UI.initPanels();
-  UI.buildSisterButtons((k) => G.switchTo(k));
   const ld = document.getElementById('ld-text');
   try {
     await loadAssets((p) => { ld.textContent = `טוענים חלומות… ${Math.round(p * 100)}%`; });
@@ -29,6 +28,8 @@ async function boot() {
     console.error(e);
     return;
   }
+  UI.setPortraits(E.portraits);
+  UI.buildSisterButtons((k) => G.switchTo(k));
   document.getElementById('loading').classList.add('done');
   // unlock audio on the first touch or key
   const unlock = () => { initAudio(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
@@ -264,7 +265,7 @@ function openJournal() {
         const p = s.powers[k];
         const txt = `${SIS_INFO[k].role} · רמה ${st.lvl}\nחיים ${Math.ceil(st.hp)}/${st.maxHp} · אור ${st.xp}/${xpFor(st.lvl)}\nכוחות: ${powers[k].map((n, i) => (i < p ? n : '???')).join(' · ')}`;
         const c = UI.card('', SIS_INFO[k].name, txt);
-        c.querySelector('.ic').innerHTML = `<img src="assets/img/portrait_${k}.png" style="width:2.6em;height:2.6em;border-radius:50%">`;
+        c.querySelector('.ic').innerHTML = `<img src="${E.portraits[k]}" style="width:2.6em;height:2.6em;border-radius:50%">`;
         c.querySelector('p').style.whiteSpace = 'pre-line';
         grid.append(c);
       }

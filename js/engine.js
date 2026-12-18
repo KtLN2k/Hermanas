@@ -1,12 +1,13 @@
+import { drawCharacter, parseAnim, makePortraits } from './chars.js';
 // Canvas, assets, sprite drawing, camera, particles and night lighting.
 export const E = {
   canvas: null, ctx: null, dpr: 1, W: 0, H: 0,
   cam: { x: 0, y: 0, zoom: 1, userZoom: 1, shake: 0 },
-  atlas: null, img: {}, time: 0,
+  img: {}, time: 0,
   particles: [],
 };
 
-export const SPRITE_SCALE = 0.5; // atlas px -> world px
+export const SPRITE_SCALE = 0.5; // character units -> world px
 
 export function initCanvas() {
   E.canvas = document.getElementById('game');
@@ -42,42 +43,21 @@ function loadImage(src) {
 }
 
 export async function loadAssets(progress) {
-  const atlas = await (await fetch('assets/sprites/atlas.json')).json();
-  E.atlas = atlas;
-  const list = [];
-  for (const [k, v] of Object.entries(atlas)) list.push([k, v.image]);
-  for (const p of ['abigail', 'arbel', 'aviya', 'dudidu']) list.push(['portrait_' + p, `assets/img/portrait_${p}.png`]);
-  for (const p of ['abigail', 'arbel', 'aviya']) list.push(['battle_' + p, `assets/img/battle_${p}.png`]);
-  let done = 0;
-  await Promise.all(list.map(async ([k, src]) => {
-    E.img[k] = await loadImage(src);
-    done++;
-    progress && progress(done / list.length);
-  }));
+  // Characters are drawn in code (chars.js); only portraits are prepared here.
+  progress && progress(0.3);
+  await new Promise((r) => setTimeout(r, 0));
+  E.portraits = makePortraits();
+  for (const k of Object.keys(E.portraits)) E.img['portrait_' + k] = await loadImage(E.portraits[k]);
+  progress && progress(1);
 }
 
-// Draw a character animation with the feet at (x, y).
-export function drawSprite(ctx, who, anim, t, x, y, { scale = SPRITE_SCALE, flip = false, alpha = 1, frame = null } = {}) {
-  const a = E.atlas[who];
-  const an = a.anims[anim] || a.anims.idle_down || a.anims.idle;
-  let i;
-  if (frame !== null) i = Math.min(an.f.length - 1, frame);
-  else {
-    const n = Math.floor(t * an.fps);
-    i = an.loop ? n % an.f.length : Math.min(n, an.f.length - 1);
-  }
-  const [fx, fy, fw, fh, ax, ay] = a.frames[an.f[i]];
-  ctx.save();
-  if (alpha !== 1) ctx.globalAlpha *= alpha;
-  ctx.translate(x, y);
-  if (flip) ctx.scale(-1, 1);
-  ctx.drawImage(E.img[who], fx, fy, fw, fh, -ax * scale, -ay * scale, fw * scale, fh * scale);
-  ctx.restore();
-}
-
-export function animLength(who, anim) {
-  const an = E.atlas[who].anims[anim];
-  return an.f.length / an.fps;
+// Draw a character with the feet at (x, y). anim uses the old sprite names
+// (idle_down, walk_side, hover, ...) or pass opts.act / opts.yaw directly.
+export function drawSprite(ctx, who, anim, t, x, y, opts = {}) {
+  const o = Object.assign({}, parseAnim(who, anim), opts);
+  if (o.scale == null) o.scale = SPRITE_SCALE;
+  if (who !== 'dudidu' && o.flip && o.yaw === 90) { o.yaw = -90; o.flip = false; }
+  drawCharacter(ctx, who, t, x, y, o);
 }
 
 // ---- camera ----

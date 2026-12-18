@@ -65,6 +65,7 @@ G.setStep = (quest, step, quiet = false) => {
     const q = QUESTS[quest];
     const st = q && q.steps[step];
     if (st) UI.toast((changedQuest ? q.title + ': ' : 'משימה: ') + st.short, 3000);
+    if (G.map && !changedQuest) G.emote(null, 'cheer', 1.3);
     sfx('soft');
   }
   G.autosave();
@@ -212,6 +213,7 @@ G.blocked = (x, y, k) => !!hits(x, y, rectsFor(k || G.state.active), 0);
 // ---------------- per-frame update ----------------
 let blockMsgT = 0;
 export function updateWorld(dt) {
+  G.frameDt = dt;
   const s = G.state;
   const m = G.map;
   G.t += dt;
@@ -478,17 +480,32 @@ function updateWeather(dt) {
 }
 
 // ---------------- drawing ----------------
-const ANIMS_BY_DIR = { down: '_down', up: '_up', left: '_side', right: '_side' };
+const DIR_YAW = { down: 0, right: 90, up: 180, left: -90 };
 
-function sisterAnim(k) {
+// short celebrations and reactions: G.emote('arbel', 'cheer', 1.5) or G.emote(null, ...) for everyone
+G.emote = (k, act, dur = 1.4) => {
+  for (const kk of k ? [k] : SISTERS) if (G.rt[kk]) G.rt[kk].emote = { act, until: G.t + dur };
+};
+
+function sisterLook(k, dt) {
   const st = G.state.sisters[k], rt = G.rt[k];
-  let flip = st.dir === 'left';
-  if (rt.dashT > 0 && k === 'arbel') { return { anim: 'scooter', flip }; }
-  if (rt.z > 0 && (st.dir === 'left' || st.dir === 'right')) return { anim: 'jump_side', flip, frame: rt.vz > 0 ? 1 : 2 };
-  const suf = ANIMS_BY_DIR[st.dir];
-  let base = rt.moving ? ((rt.speed || 0) > SPEED * 1.25 ? 'run' : 'walk') : 'idle';
-  if (k === 'aviya' && st.holding) base = 'idle';
-  return { anim: base + suf, flip };
+  // turn smoothly toward the facing direction
+  let target = rt.faceYaw ?? DIR_YAW[st.dir] ?? 0;
+  // the one who speaks turns a little toward the camera
+  if (UI.UI.dialogOpen && UI.UI.speaker === k && !rt.moving && rt.faceYaw == null) target = { down: 0, up: 0, left: -35, right: 35 }[st.dir] ?? 0;
+  if (rt.yaw == null) rt.yaw = target;
+  let d = ((target - rt.yaw + 540) % 360) - 180;
+  rt.yaw += d * Math.min(1, dt * 14);
+  const talk = UI.UI.speaker === k && UI.UI.typing;
+  const o = { yaw: rt.yaw, talk };
+  if (rt.dashT > 0 && k === 'arbel') return Object.assign(o, { act: 'scooter' });
+  if (rt.bounce) return Object.assign(o, { act: 'jump', rising: rt.bounce.t / rt.bounce.dur < 0.5 });
+  if (rt.z > 0) return Object.assign(o, { act: 'jump', rising: rt.vz > 0 });
+  if (rt.sinkT > 0) return Object.assign(o, { act: 'scared' });
+  if (st.holding) return Object.assign(o, { act: 'hold' });
+  if (rt.emote && rt.emote.until > G.t) return Object.assign(o, { act: rt.emote.act });
+  if (rt.moving) return Object.assign(o, { act: (rt.speed || 0) > SPEED * 1.25 ? 'run' : 'walk' });
+  return Object.assign(o, { act: 'idle' });
 }
 
 function drawSister(g, k) {
@@ -502,12 +519,12 @@ function drawSister(g, k) {
     g.strokeStyle = `rgba(255,215,106,${0.55 + 0.25 * Math.sin(G.t * 4)})`; g.lineWidth = 2;
     g.beginPath(); g.ellipse(st.x, st.y, 24, 8, 0, 0, Math.PI * 2); g.stroke();
   }
-  const a = sisterAnim(k);
+  const a = sisterLook(k, G.frameDt || 0.016);
   let sink = 0;
   if (rt.sinkT > 0) sink = Math.min(18, rt.sinkT * 40);
   g.save();
   if (sink) { g.beginPath(); g.rect(st.x - 60, st.y - 200, 120, 200 - 2); g.clip(); }
-  drawSprite(g, k, a.anim, rt.t, st.x, st.y - rt.z + sink, { flip: a.flip, frame: a.frame ?? null });
+  drawSprite(g, k, null, rt.t, st.x, st.y - rt.z + sink, a);
   g.restore();
   if (G.isBusy(k) && !active) {
     // little hand: she is holding something / keeping a plate pressed
@@ -523,7 +540,7 @@ function drawDudidu(g) {
   const D = G.dudi;
   g.fillStyle = 'rgba(20,10,50,.18)';
   g.beginPath(); g.ellipse(D.x, D.y + 92, 14, 4, 0, 0, 7); g.fill();
-  drawSprite(g, 'dudidu', D.anim, D.t, D.x, D.y, { flip: D.flip, scale: SPRITE_SCALE * 0.95 });
+  drawSprite(g, 'dudidu', D.anim, D.t, D.x, D.y, { flip: D.flip, scale: SPRITE_SCALE * 0.95, talk: UI.UI.speaker === 'dudidu' && UI.UI.typing });
 }
 
 export function renderWorld() {

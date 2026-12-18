@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<title>Character preview</title>
+<style>
+  body { margin: 0; background: #2a2160; color: #fff; font: 14px system-ui, sans-serif; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// Renders every character in every direction and action, for checking the art.
+// ?mode=dirs (default) | acts | dudi | sheet&who=abigail  ;  ?bg=light for a light background
+import { drawSister, drawDudidu } from '../js/chars.js';
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') || 'dirs';
+const light = q.get('bg') === 'light';
+const c = document.getElementById('c');
+const g = c.getContext('2d');
+const S = +(q.get('scale') || 1.2);
+const cellW = 130 * S, cellH = 175 * S;
+let rows = [], cols = [];
+const who3 = ['abigail', 'arbel', 'aviya'];
+if (mode === 'dirs') {
+  const yaws = [0, 45, 90, 135, 180, -45, -90];
+  for (const w of who3) for (const act of ['idle', 'walk']) rows.push(yaws.map((y, i) => ({ w, act, yaw: y, t: act === 'walk' ? 0.12 + i * 0.07 : 0.2 })));
+} else if (mode === 'acts') {
+  const acts = ['idle', 'walk', 'run', 'jump', 'hold', 'push', 'cheer', 'wave', 'hurt', 'sad', 'scared', 'sit', 'cast', 'battle', 'sleep'];
+  for (const w of who3) rows.push(acts.map((a) => ({ w, act: a, yaw: a === 'battle' || a === 'cast' ? -40 : a === 'run' || a === 'push' || a === 'hold' ? 90 : 25, t: 0.3 })));
+  rows.push([{ w: 'abigail', act: 'throw', yaw: 70, t: 0, k: 0.3 }, { w: 'abigail', act: 'throw', yaw: 70, t: 0, k: 0.7 }, { w: 'arbel', act: 'scooter', yaw: 90, t: 0.1 }, { w: 'arbel', act: 'scooter', yaw: 30, t: 0.3 }, { w: 'arbel', act: 'scooter', yaw: 0, t: 0.3 }, { w: 'arbel', act: 'scooter', yaw: 180, t: 0.3 }, { w: 'aviya', act: 'sing', yaw: -20, t: 0.3 }, { w: 'abigail', act: 'jump', yaw: 90, t: 0, rising: false }, { w: 'arbel', act: 'jump', yaw: 0, t: 0 }]);
+} else if (mode === 'walk') {
+  const who = q.get('who') || 'abigail';
+  const yaw = +(q.get('yaw') || 90);
+  for (const act of ['walk', 'run']) rows.push([0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ w: who, act, yaw, t: i / 8 / (act === 'run' ? 2.4 : who === 'aviya' ? 1.9 : 1.6) })));
+} else if (mode === 'dudi') {
+  rows.push(['idle', 'walk', 'fly', 'hover', 'glide', 'magic', 'wave', 'talk'].map((a, i) => ({ w: 'dudidu', act: a, t: 0.2 + i * 0.05 })));
+}
+cols = Math.max(...rows.map((r) => r.length));
+c.width = cols * cellW; c.height = rows.length * cellH;
+g.fillStyle = light ? '#fff7ef' : '#2a2160'; g.fillRect(0, 0, c.width, c.height);
+rows.forEach((r, ri) => r.forEach((cell, ci) => {
+  const x = ci * cellW + cellW / 2, y = ri * cellH + cellH - 14 * S;
+  g.fillStyle = light ? 'rgba(80,40,80,.08)' : 'rgba(255,255,255,.06)';
+  g.beginPath(); g.ellipse(x, y, 26 * S, 7 * S, 0, 0, 7); g.fill();
+  if (cell.w === 'dudidu') drawDudidu(g, cell.t, x, y, { act: cell.act, scale: S * 1.6 });
+  else drawSister(g, cell.w, cell.t, x, y, { act: cell.act, yaw: cell.yaw, scale: S * 0.95, k: cell.k, rising: cell.rising });
+  g.fillStyle = light ? '#7a5a7a' : 'rgba(255,255,255,.6)'; g.font = `${11 * S}px system-ui`;
+  g.fillText(`${cell.act} ${cell.yaw ?? ''}`, ci * cellW + 6, ri * cellH + 14 * S);
+}));
+document.title = 'ready';
+</script>
+</body>
+</html>

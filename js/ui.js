@@ -6,7 +6,7 @@ import { settings } from './state.js';
 import * as art from './art.js';
 
 const $ = (id) => document.getElementById(id);
-export const UI = { dialogOpen: false, panelOpen: false };
+export const UI = { dialogOpen: false, panelOpen: false, speaker: null, typing: false };
 
 // ---------- portraits ----------
 const portraitCache = {};
@@ -41,10 +41,10 @@ function drawnPortrait(kind) {
 }
 
 export const SPEAKERS = {
-  abigail: { name: 'אביגיל', img: 'assets/img/portrait_abigail.png' },
-  arbel: { name: 'ארבל', img: 'assets/img/portrait_arbel.png' },
-  aviya: { name: 'אביה', img: 'assets/img/portrait_aviya.png' },
-  dudidu: { name: 'דודידו', img: 'assets/img/portrait_dudidu.png' },
+  abigail: { name: 'אביגיל', img: '' },
+  arbel: { name: 'ארבל', img: '' },
+  aviya: { name: 'אביה', img: '' },
+  dudidu: { name: 'דודידו', img: '' },
   nona: { name: 'נונה כרית', draw: 'nona' },
   lili: { name: 'לילי הכוכבית', draw: 'lili' },
   lili_weak: { name: 'לילי הכוכבית', draw: 'lili_weak' },
@@ -92,6 +92,7 @@ function setSpeaker(who) {
 function typeText(text) {
   const el = $('dlg-text');
   el.textContent = '';
+  UI.typing = true;
   return new Promise((res) => {
     let i = 0, done = false;
     const speed = 28; // chars per second * ~1.5
@@ -102,7 +103,7 @@ function typeText(text) {
       if (i % 6 === 0) sfx('blip');
       if (i >= text.length) finish();
     }, 1000 / speed);
-    function finish() { done = true; clearInterval(iv); el.textContent = text; typing = null; res(); }
+    function finish() { done = true; clearInterval(iv); el.textContent = text; typing = null; UI.typing = false; res(); }
     typing = { finish };
   });
 }
@@ -113,6 +114,7 @@ export async function say(who, text) {
   $('dlg-choices').innerHTML = '';
   $('dlg-next').style.visibility = 'hidden';
   setSpeaker(who);
+  UI.speaker = who;
   await typeText(text);
   $('dlg-next').style.visibility = 'visible';
   await new Promise((res) => { advance = res; });
@@ -124,6 +126,7 @@ export async function choice(who, text, options) {
   $('dialog').classList.remove('hidden');
   $('dlg-next').style.visibility = 'hidden';
   setSpeaker(who);
+  UI.speaker = who;
   const box = $('dlg-choices');
   box.innerHTML = '';
   await typeText(text);
@@ -141,6 +144,7 @@ export async function choice(who, text, options) {
 
 export function closeDialog() {
   UI.dialogOpen = false;
+  UI.speaker = null;
   $('dialog').classList.add('hidden');
 }
 
@@ -179,6 +183,13 @@ export function applySettings() {
 // ---------- HUD ----------
 export function showHUD(on) { $('hud').classList.toggle('hidden', !on); }
 
+// portraits are drawn in code at start-up (chars.js); hook them up everywhere
+export function setPortraits(map) {
+  for (const [k, url] of Object.entries(map)) if (SPEAKERS[k]) SPEAKERS[k].img = url;
+  const d = document.querySelector('#btn-dudidu img');
+  if (d) d.src = map.dudidu;
+}
+
 export function buildSisterButtons(onPick) {
   const box = $('sisters');
   box.innerHTML = '';
@@ -186,7 +197,7 @@ export function buildSisterButtons(onPick) {
     const b = document.createElement('button');
     b.className = 'sis';
     b.id = 'sis-' + k;
-    b.style.backgroundImage = `url(assets/img/portrait_${k}.png)`;
+    b.style.backgroundImage = `url(${SPEAKERS[k].img})`;
     b.innerHTML = `<span class="key">${i + 1}</span><span class="hpbar"><i></i></span><span class="lvl"></span>`;
     b.setAttribute('aria-label', SPEAKERS[k].name);
     b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); onPick(k); });

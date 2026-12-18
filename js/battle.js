@@ -431,14 +431,17 @@ class Battle {
     const st = G.state.sisters[k];
     g.save();
     g.translate(meX + (Math.random() - 0.5) * (this.meShake || 0), meY - Math.sin(this.meHop * Math.PI) * 26 * u);
-    // high-res 3/4 pose, flipped to face the creature, with a gentle breath
-    const img = E.img['battle_' + k];
-    const bh = { abigail: 160, arbel: 150, aviya: 118 }[k] * u;
-    const bw = bh * img.width / img.height;
-    const breath = 1 + Math.sin(this.t * 2.4) * 0.012;
-    g.scale(-1, 1);
-    if (st.hp <= 0) g.globalAlpha = 0.55;
-    g.drawImage(img, -bw / 2, -bh * breath + 4 * u, bw, bh * breath);
+    // the sister in a 3/4 view, turned toward the creature
+    let act = 'battle', yaw = -40, k01 = 0;
+    if (st.hp <= 0) act = 'sad';
+    else if ((this.meShake || 0) > 0.5) act = 'hurt';
+    else if (this.meHop > 0) {
+      k01 = 1 - this.meHop;
+      if (k === 'abigail') act = 'throw';
+      else if (k === 'arbel') { act = 'run'; yaw = -40 - 360 * k01; }
+      else act = 'sing';
+    } else if (this.calmed || this.won) act = 'cheer';
+    drawSprite(g, k, null, this.t, 0, 0, { act, yaw, k: k01, scale: 1.05 * u, alpha: st.hp <= 0 ? 0.6 : 1 });
     g.restore();
     // Dudidu hovering beside her
     if (G.state.dudidu) {
