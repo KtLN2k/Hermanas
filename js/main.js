@@ -39,7 +39,7 @@ async function boot() {
   setupPinch();
   showTitle();
   requestAnimationFrame(loop);
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* sandboxed */ }
 }
 
 function setupPinch() {
