@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><title>painter</title><style>body{margin:0;background:#3f7a4c}canvas{display:block}</style><body></body>
+<script type="module">
+const job=new URL(location).searchParams.get('job')||'sisters';
+try{const m=await import('./'+job+'.js');await m.main?.();document.title='done';}catch(e){document.title='error';document.body.append(Object.assign(document.createElement('pre'),{textContent:e.stack}));}
+</script>

@@ -1,0 +1,5 @@
+.godot/
+.DS_Store
+.claude/
+# drafts of the painting workshop, made again whenever it runs
+tools/painter/out/

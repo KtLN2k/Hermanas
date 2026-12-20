@@ -1,0 +1,751 @@
+extends Node2D
+## Hermanas • Dreams. The root: holds the story so far, moves between places, opens windows, plays the music.
+const K=preload("res://src/realm/kit.gd")
+const DB=preload("res://src/realm/db.gd")
+const FX=preload("res://src/realm/fx.gd")
+const World=preload("res://src/realm/world.gd")
+const Fight=preload("res://src/realm/fight.gd")
+const Ui=preload("res://src/realm/ui.gd")
+const Screens=preload("res://src/realm/screens.gd")
+const Weather=preload("res://src/realm/weather.gd")
+const Cover=preload("res://src/realm/cover.gd")
+var save_path="user://hermanas-v3.json"
+var S={}
+var conf={"music":.8,"sound":.9,"ease":false,"full":false}
+var world
+var fight
+var ui
+var scr
+var sky
+var cover
+var veil=1.0
+var veil_to=0.0
+var veil_text=""
+var busy=false
+var mode="title"          # title, field, fight
+var talk=[]
+var talk_at=0
+var talk_t=0.0
+var talk_done=Callable()
+var toasts=[]
+var popup=[]
+var stick=Vector2.ZERO
+var stick_id=-1
+var stick_from=Vector2.ZERO
+var banner=["",0.0]
+var players={}
+var tune=""
+var tune_player
+var old_tunes=[]
+var intro=0.0
+var shut=false
+func fresh()->Dictionary:
+	var party=[]
+	for i in 3:
+		var sk={}
+		for k in DB.START_SKILL[i]:sk[str(k)]=1
+		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
+	return {"v":3,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[]}
+func _ready():
+	randomize()
+	S=fresh()
+	heal_all()
+	load_conf()
+	world=World.new()
+	world.g=self
+	add_child(world)
+	var l=CanvasLayer.new()
+	l.layer=2
+	add_child(l)
+	sky=Weather.new()
+	sky.g=self
+	l.add_child(sky)
+	var f=CanvasLayer.new()
+	f.layer=3
+	add_child(f)
+	fight=Fight.new()
+	fight.g=self
+	fight.visible=false
+	f.add_child(fight)
+	var u=CanvasLayer.new()
+	u.layer=5
+	add_child(u)
+	ui=Ui.new()
+	ui.g=self
+	u.add_child(ui)
+	scr=Screens.new()
+	scr.g=self
+	title()
+func title():
+	mode="title"
+	intro=0
+	scr.close()
+	S=fresh()
+	heal_all()
+	world.visible=false
+	if cover==null:
+		cover=Cover.new()
+		add_child(cover)
+	sky.set_biome("night")
+	music("theme")
+	veil=1
+	veil_to=0
+func locked()->bool:return busy or mode!="field" or talk.size()>0 or scr.name!="" or popup.size()>0
+func _process(dt):
+	S.time=float(S.time)+(dt if mode=="field" else 0.0)
+	intro+=dt
+	veil=move_toward(veil,veil_to,dt*2.6)
+	if talk.size()>0:talk_t+=dt
+	for q in toasts:q[1]-=dt
+	toasts=toasts.filter(func(q):return q[1]>0)
+	banner[1]=maxf(0,banner[1]-dt)
+	if not locked() and S.flags.get("intro",0)==0 and S.map=="bedroom":
+		S.flags["intro"]=1
+		speak("start",wake)
+	for p in old_tunes.duplicate():
+		p.volume_db-=dt*26
+		if p.volume_db<-50:
+			old_tunes.erase(p)
+			p.queue_free()
+	if tune_player:tune_player.volume_db=move_toward(tune_player.volume_db,linear_to_db(maxf(.0001,conf.music))-7-(5 if talk.size()>0 else 0),dt*30)
+# ------------------------------------------------------------------ input
+func _input(e):
+	if e is InputEventMouseMotion:
+		ui.mouse=e.position
+		if scr.drag.is_valid():scr.drag.call(e.position)
+	elif e is InputEventMouseButton:
+		ui.mouse=e.position
+		if e.button_index==MOUSE_BUTTON_LEFT:
+			if e.pressed:tap(e.position)
+			else:scr.drag=Callable()
+		elif e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:back()
+		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:scr.roll(-1 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1)
+	elif e is InputEventScreenTouch:
+		ui.mouse=e.position
+		if e.pressed:
+			if mode=="field" and not locked() and e.position.x<430 and e.position.y>420 and stick_id<0:
+				stick_id=e.index
+				stick_from=e.position
+			else:tap(e.position)
+		else:
+			if e.index==stick_id:
+				stick_id=-1
+				stick=Vector2.ZERO
+			scr.drag=Callable()
+	elif e is InputEventScreenDrag:
+		ui.mouse=e.position
+		if e.index==stick_id:
+			stick=((e.position-stick_from)/90.0).limit_length(1)
+			if stick.length()<.15:stick=Vector2.ZERO
+		elif scr.drag.is_valid():scr.drag.call(e.position)
+	elif e is InputEventKey and e.pressed and not e.echo:key(e.physical_keycode if e.physical_keycode else e.keycode)
+func tap(p:Vector2):
+	if busy and mode!="fight":return
+	if popup.size()>0:
+		close_popup()
+		return
+	if talk.size()>0:
+		next_line()
+		return
+	if ui.press(p):return
+	if mode=="title" and scr.name=="" and intro>1.0 and scr.page==0:
+		scr.page=1
+		sound("sfx_start")
+	elif mode=="fight":fight.tap()
+	elif mode=="field" and not locked():world.tap(get_viewport().get_canvas_transform().affine_inverse()*p)
+func key(k:int):
+	if busy and mode!="fight":return
+	var go=k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_E]
+	if popup.size()>0:
+		if go or k==KEY_ESCAPE:close_popup()
+	elif talk.size()>0:
+		if go:next_line()
+		elif k==KEY_ESCAPE:end_talk()
+	elif mode=="title":
+		if scr.name!="":
+			if k==KEY_ESCAPE:scr.close()
+		elif scr.page==0:
+			scr.page=1
+			sound("sfx_start")
+		elif go:start(FileAccess.file_exists(save_path))
+	elif mode=="fight":fight.key(k,go)
+	elif scr.name!="":
+		if k==KEY_ESCAPE or {"bag":KEY_I,"hero":KEY_C,"tree":KEY_K,"map":KEY_M,"journal":KEY_J}.get(scr.name,0)==k:scr.close()
+	elif go:
+		if world.near:world.touch(world.near)
+		elif k==KEY_SPACE:world.jump()
+	elif k in [KEY_X,KEY_F]:world.swing()
+	elif k==KEY_TAB or k==KEY_Q:swap((int(S.lead)+1)%3)
+	elif k in [KEY_1,KEY_2,KEY_3]:swap(k-KEY_1)
+	elif k==KEY_I or k==KEY_B:scr.open("bag")
+	elif k==KEY_C:scr.open("hero")
+	elif k==KEY_K:scr.open("tree")
+	elif k==KEY_M:scr.open("map")
+	elif k==KEY_J:scr.open("journal")
+	elif k==KEY_ESCAPE:scr.open("menu")
+func back():
+	if scr.name!="":scr.close()
+	elif mode=="fight":fight.back()
+func swap(i:int):
+	if i==int(S.lead) or locked():return
+	S.lead=i
+	world.refresh()
+	FX.play(world.stage,"act_14",world.here()+Vector2(0,-60),{"size":200,"fps":30,"z_index":4})
+	sound("sfx_perfect",-8)
+# ------------------------------------------------------------------ the drawing order of the glass
+func paint(u):
+	if mode=="title":scr.title(u)
+	elif mode=="field":scr.hud(u)
+	elif mode=="fight":fight.paint(u)
+	scr.paint(u)
+	if talk.size()>0:scr.talking(u)
+	if popup.size()>0:scr.found(u)
+	scr.notes(u)
+	if veil>0:
+		var e=veil*veil*(3-2*veil)
+		u.draw_rect(Rect2(-5,-5,1450,820),Color(.02,.02,.09,e))
+		if veil_text!="" and e>.6:
+			u.say(veil_text,Vector2(720,392),46,Color(1,.9,.65,(e-.6)*2.5))
+			u.divider(Vector2(720,440),460,(e-.6)*2.5)
+# ------------------------------------------------------------------ places
+func start(resume:bool):
+	if busy:return
+	busy=true
+	sound("sfx_start")
+	veil_to=1
+	await get_tree().create_timer(.6).timeout
+	S=fresh()
+	heal_all()
+	if resume:restore()
+	mode="field"
+	scr.close()
+	scr.page=0
+	world.focus=null
+	arrive(S.map,"",Vector2(S.at[0],S.at[1]) if S.at is Array else null)
+	await get_tree().create_timer(.2).timeout
+	veil_to=0
+	busy=false
+func travel(to:String,from:String):
+	if busy:return
+	busy=true
+	veil_text=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%to)).name
+	sound("sfx_door",-6)
+	veil_to=1
+	await get_tree().create_timer(.55).timeout
+	arrive(to,from)
+	await get_tree().create_timer(.35).timeout
+	veil_to=0
+	busy=false
+	await get_tree().create_timer(.4).timeout
+	veil_text=""
+	greet()
+func arrive(to:String,from:="",at=null):
+	world.visible=true
+	if cover:
+		cover.queue_free()
+		cover=null
+	world.open(to,from,at)
+	S.map=to
+	if to in DB.PIN and not to in S.portals:S.portals.append(to)
+	sky.set_biome(world.m.biome)
+	music("boss" if to.begins_with("lair_") else world.m.tune)
+	banner=[world.m.name,3.2]
+	S.at=[world.here().x,world.here().y]
+	store()
+func greet():
+	var m=S.map
+	if S.flags.get("met:"+m,0)==0 and DB.STORY.has(m):
+		S.flags["met:"+m]=1
+		speak(m)
+	elif m=="bedroom" and int(S.seals)>=9 and S.flags.get("end",0)==0:
+		S.flags["end"]=1
+		speak("end",func():scr.open("finale"))
+func wake():
+	await travel("village","")
+# ------------------------------------------------------------------ talking
+func speak(id:String,then:=Callable()):say(DB.STORY[id],then)
+func say(rows:Array,then:=Callable()):
+	talk=rows
+	talk_at=0
+	talk_t=0
+	talk_done=then
+	sound("sfx_open",-12)
+func next_line():
+	var full=talk[talk_at][1].length()/42.0
+	if talk_t<full:
+		talk_t=full
+		return
+	talk_at+=1
+	talk_t=0
+	sound("sfx_open",-14)
+	if talk_at>=talk.size():end_talk()
+func end_talk():
+	talk=[]
+	var f=talk_done
+	talk_done=Callable()
+	if f.is_valid():f.call()
+func toast(s:String,icon:=""):
+	for q in toasts:if q[0]==s:
+		q[1]=3.4
+		return
+	toasts.append([s,3.4,icon])
+	if toasts.size()>4:toasts.pop_front()
+## A treasure card: [[icon,name,tint,count],…]
+func show_found(title_:String,rows:Array,then:=Callable()):
+	popup=[title_,rows,ui.t,then]
+	sound("sfx_perfect")
+func close_popup():
+	if ui.t-popup[2]<.35:return
+	var f=popup[3]
+	popup=[]
+	if f.is_valid():f.call()
+# ------------------------------------------------------------------ touching the world
+func use(s):
+	match s.kind:
+		"npc":chat(s.i)
+		"friend":say([["boss/%d"%s.i,["החול שקט היום.","לילה טוב, ציידות חלומות.","הגן פורח. תודה לכן.","האביר שומר עליכן.","עוד בוקר. איזה יופי.","לה… לה… לה.","השלג רך מתמיד.","קחו רימון לדרך.","הזמן זז. ואני רגוע."][s.i]]])
+		"lever":world.pull(s)
+		"chest":chest(s)
+		"portal":scr.open("travel")
+		"shrine":
+			heal_all()
+			S.at=[world.here().x,world.here().y]
+			store()
+			FX.play(world.top,"act_16",s.p+Vector2(0,-100),{"size":320})
+			for d in world.dolls:FX.play(world.top,"aid_1",d.position+Vector2(0,-40),{"size":150})
+			sound("sfx_heal")
+			toast("החיים והמאנה מלאים, והמסע נשמר.","loot/b10.webp")
+		"notice":scr.open("board")
+		"bed":ask("לישון עד הבוקר? זה ממלא חיים ומאנה.",[["לילה טוב",func():sleep(0)],["עוד לא",Callable()]])
+		"scope":scr.open("words")
+		"fountain":
+			if int(S.coins)<1:toast("אין מטבע לזרוק. אבל משאלה אפשר בחינם.")
+			else:
+				S.coins-=1
+				sound("sfx_coin")
+				FX.play(world.top,"act_5",s.p+Vector2(0,-70),{"size":200})
+				S.bond=minf(1,S.bond+.1)
+				toast(["אביגיל ביקשה ספר שלא נגמר.","ארבל ביקשה לדעת לעוף.","אביה ביקשה שהכוכב יאיר תמיד.","שלושתן ביקשו את אותו הדבר, ולא גילו."].pick_random(),"loot/b6.webp")
+		"well":
+			if S.flags.get("well",0):say([["1","הֵד־הֵד־הֵד. נחמד כאן."]])
+			else:
+				S.flags["well"]=1
+				say([["1","יש משהו נוצץ בדלי!"]],func():gift({"b6":35,"c2":0,"b10":1},"בתוך הדלי"))
+		"book":say([["0","כתוב כאן: מי שעוצר את הזמן, עוצר גם את החלום."],["2","ומי שהולך הלאה, לוקח את החלום איתו."]],func():once("book",{"c24":1}))
+		"sword":
+			if S.flags.get("sword",0):say([["1","כבר שלפתי. מי חזקה?"]])
+			else:say([["1","זוזי, זוזי. אני מנסה."],["1","אחת… שתיים…"]],func():once("sword",{"c8":1}))
+func once(k:String,gifts:Dictionary):
+	if S.flags.get(k,0):return
+	S.flags[k]=1
+	gift(gifts,"מתנה עתיקה")
+func ask(q:String,answers:Array):scr.ask(q,answers)
+func chat(i:int):
+	var me="npc/%d"%i
+	for k in S.quests:                       # a letter brought by hand
+		var q=DB.QUEST[k]
+		if q[3]=="meet" and q[4]==i and int(S.quests[k])==0:
+			S.quests[k]=1
+			say([[me,"מכתב? בשבילי? …תגידו לשליח שהמילים הגיעו."],["2","נגיד לו."]])
+			sound("sfx_perfect")
+			return
+	for k in DB.QUEST:
+		if DB.QUEST[k][0]==i and S.quests.has(k) and int(S.quests[k])>=0 and quest_ready(k):
+			finish(k)
+			return
+	for k in DB.QUEST:
+		var q=DB.QUEST[k]
+		if q[0]==i and not S.quests.has(k) and int(S.seals)>=q[8]:
+			say([[me,q[2]]],func():ask(q[1]+": לקחת את המשימה?",[["בטח!",func():take(k)],["אחר כך",func():serve(i)]]))
+			return
+	serve(i)
+func serve(i:int):
+	var n=DB.NPC[i]
+	if n[1]=="":
+		var open_q=""
+		for k in S.quests:if DB.QUEST[k][0]==i and int(S.quests[k])>=0:open_q=DB.QUEST[k][2]
+		say([["npc/%d"%i,n[2]]]+([["npc/%d"%i,"ולא לשכוח: "+open_q]] if open_q!="" else []))
+	elif n[1]=="inn":ask(n[2]+" לילה טוב עולה %d מטבעות."%inn_price(),[["לישון",func():sleep(inn_price())],["לא עכשיו",Callable()]])
+	elif n[1]=="words":scr.open("words")
+	elif n[1]=="hall":scr.open("hall")
+	else:scr.open("shop",n[1])
+func inn_price()->int:return 12+6*int(S.party[0].lv)
+func sleep(cost:int):
+	if int(S.coins)<cost:
+		toast("חסרים מטבעות. גם בבית יש מיטות, והן בחינם.")
+		return
+	S.coins-=cost
+	busy=true
+	veil_text="לילה טוב…"
+	veil_to=1
+	sound("sfx_rest")
+	await get_tree().create_timer(1.9).timeout
+	heal_all()
+	S.at=[world.here().x,world.here().y]
+	store()
+	veil_to=0
+	busy=false
+	toast("בוקר טוב! כולן ערניות והמסע נשמר.","loot/b10.webp")
+	await get_tree().create_timer(.5).timeout
+	veil_text=""
+# ------------------------------------------------------------------ errands
+func take(k:String):
+	S.quests[k]=0
+	sound("sfx_perfect")
+	toast("משימה חדשה: "+DB.QUEST[k][1],"loot/b20.webp")
+func quest_have(k:String)->int:
+	var q=DB.QUEST[k]
+	match q[3]:
+		"bring":return mini(q[5],int(S.bag.get(q[4],0)))
+		"seal":return mini(q[5],int(S.seals))
+	return mini(q[5],int(S.quests.get(k,0)))
+func quest_ready(k:String)->bool:return quest_have(k)>=DB.QUEST[k][5]
+func finish(k:String):
+	var q=DB.QUEST[k]
+	if q[3]=="bring":spend(q[4],q[5])
+	S.quests[k]=-1
+	S.bond=minf(1,S.bond+.25)
+	var d=q[7].duplicate()
+	d["b6"]=q[6]
+	for h in S.party:gain(h,20+q[6]/3)
+	say([["npc/%d"%q[0],q[9]]],func():gift(d,"תודה על העזרה"))
+func marker(i:int)->String:
+	var best=""
+	for k in DB.QUEST:
+		var q=DB.QUEST[k]
+		if q[3]=="meet" and q[4]==i and S.quests.has(k) and int(S.quests[k])==0:return "?"
+		if q[0]!=i:continue
+		if S.quests.has(k) and int(S.quests[k])>=0:
+			if quest_ready(k):return "?"
+			if best=="":best="…"
+		elif not S.quests.has(k) and int(S.seals)>=q[8]:best="!"
+	return best
+# ------------------------------------------------------------------ treasure and goods
+func add(idn:String,n:=1):
+	if idn=="b6":
+		S.coins=int(S.coins)+n
+		return
+	if n<1:return
+	if not S.bag.has(idn) and not idn in S.fresh:S.fresh.append(idn)
+	S.bag[idn]=int(S.bag.get(idn,0))+n
+func spend(idn:String,n:=1):
+	S.bag[idn]=int(S.bag.get(idn,0))-n
+	if S.bag[idn]<=0:S.bag.erase(idn)
+func gift(d:Dictionary,title_:String,gear:=[],then:=Callable()):
+	var rows_=[]
+	for k in d:
+		if d[k]<1:continue
+		add(k,d[k])
+		rows_.append(["loot/b6.webp","מטבעות",Color("#ffe07a"),d[k]] if k=="b6" else [DB.item_icon(k),DB.ITEM[k][0],DB.item_tint(k),d[k]])
+	for q in gear:
+		S.gear.append([q[0],q[1],q[2],0])
+		rows_.append([DB.gear_icon(q[0],q[2],q[1]),DB.gear_name(q[0],q[2],q[1]),Color(DB.RARITY[DB.tier_of(q[1])]),1])
+	if d.get("b6",0)>0:sound("sfx_coin",-4)
+	show_found(title_,rows_,then)
+func has_gear(i:int,set_:int,slot:int)->bool:
+	if int(S.party[i].eq[slot][0])==set_:return true
+	for q in S.gear:if int(q[0])==i and int(q[1])==set_ and int(q[2])==slot:return true
+	return false
+func chest(s):
+	var lock={3:"b8",4:"b9"}.get(s.type,"")
+	if lock!="" and not S.map.begins_with("lair_"):
+		if int(S.bag.get(lock,0))<1:
+			sound("sfx_guard",-8)
+			toast("התיבה נעולה. צריך %s. בשוק ובעגלת הכורה מוכרים מפתחות."%DB.ITEM[lock][0],DB.item_icon(lock))
+			return
+		spend(lock)
+	await world.open_chest(s)
+	var t=DB.place_tier(S.map)
+	match s.loot:
+		"gold":gift({"b6":40+45*t+randi()%20,"b10":1 if t>1 else 0},"אוצר!")
+		"potions":gift({"b0":2+t/3,"b1":1+t/3,"b5":1 if t>1 else 0},"תיבת שיקויים")
+		"food":gift({"b14":1+t/4,["b16","b13","b15","b12"][t%4]:3,"b4":1},"סלסלת אוכל")
+		_:
+			var set_=DB.TIER[mini(9,t+1)]
+			var left=[]
+			for i in 3:for slot in 5:if not has_gear(i,set_,slot):left.append([i,set_,slot])
+			left.sort_custom(func(a,b):return hash(str(a)+S.map+str(s.i))<hash(str(b)+S.map+str(s.i)))
+			var d={"b11":1+t/3}
+			if left.is_empty():gift({"b6":120+80*t,"b10":2},"אוצר!")
+			else:gift(d,"ציוד חדש!",left.slice(0,1))
+func take_letter(k:int,node):
+	S.letters.append(k)
+	sound("sfx_perfect")
+	FX.play(world.top,"aid_7",node.position+Vector2(0,-60),{"size":220})
+	node.queue_free()
+	var words=[]
+	for i in DB.WORDS.size():
+		if i in S.words.map(func(v):return int(v)):continue
+		var ok=true
+		for c in DB.WORDS[i][0]:if c!=" " and not DB.LETTERS.find(c) in S.letters.map(func(v):return int(v)):ok=false
+		if ok:
+			S.words.append(i)
+			words.append(DB.WORDS[i])
+	toast("מצאתן את האות %s! (%d מתוך 27)"%[DB.LETTERS[k],S.letters.size()],"letter/%d.webp"%k)
+	for w in words:toast("המילה „%s” הושלמה: %s"%[w[0],w[3]],"loot/c20.webp")
+	fill_caps()
+# ------------------------------------------------------------------ sisters
+func looks(i:int)->Array:return S.party[i].eq.map(func(e):return int(e[0]))
+func stats(i:int)->Dictionary:
+	var h=S.party[i]
+	var b=DB.BASE[i]
+	var o={}
+	for k in b:o[k]=b[k][0]+b[k][1]*(int(h.lv)-1)
+	for k in ["healing","mpregen","hpregen","coins","walk","block","bond","luck","dodge","allup"]:o[k]=0.0
+	var sets={}
+	for s in 6:
+		var e=h.eq[s]
+		sets[int(e[0])]=sets.get(int(e[0]),0)+1
+		var d=DB.gear_stats(s,int(e[0]),int(e[1]))
+		for k in d:o[k]+=d[k]
+	for a in DB.ACC:
+		if h.acc[a]!="":
+			var d=DB.ITEM[h.acc[a]][4]
+			for k in d:o[k]+=d[k]
+	for w in S.words:
+		var q=DB.WORDS[int(w)]
+		o[q[1]]+=q[2]
+	o["set"]=0
+	for s in sets:
+		if sets[s]>=6:o.set=2
+		elif sets[s]>=4:o.set=maxi(o.set,1)
+	var m=1.0+o.allup+[0.0,.05,.1][o.set]+(.05 if S.flags.get("bless",0)>0 else 0.0)
+	for k in ["hp","mp","atk","def"]:o[k]=roundf(o[k]*m)
+	return o
+func heal_all():
+	for i in 3:
+		var s=stats(i)
+		S.party[i].hp=int(s.hp)
+		S.party[i].mp=int(s.mp)
+func fill_caps():
+	for i in 3:
+		var s=stats(i)
+		S.party[i].hp=clampi(int(S.party[i].hp),0,int(s.hp))
+		S.party[i].mp=clampi(int(S.party[i].mp),0,int(s.mp))
+func gain(h:Dictionary,xp:int)->int:
+	h.xp=int(h.xp)+xp
+	var up=0
+	while int(h.lv)<40 and int(h.xp)>=DB.xp_need(int(h.lv)):
+		h.xp-=DB.xp_need(int(h.lv))
+		h.lv=int(h.lv)+1
+		h.pts=int(h.pts)+1
+		up+=1
+	if up:
+		var i=S.party.find(h)
+		var s=stats(i)
+		h.hp=int(s.hp)
+		h.mp=int(s.mp)
+	return up
+func walk_bonus()->float:
+	for h in S.party:if h.acc.charm=="a14":return 1.15
+	return 1.0
+func sum(k:String)->float:
+	var o=0.0
+	for i in 3:o+=stats(i)[k]
+	return o
+func rank(i:int,k:int)->int:return int(S.party[i].sk.get(str(k),0))
+## Why a power cannot be learned yet ("" when it can).
+func learn_block(i:int,k:int)->String:
+	var h=S.party[i]
+	if rank(i,k)>=DB.MAX_RANK:return "הכוח בדרגה הגבוהה ביותר"
+	for b in DB.BRANCH[i]:
+		var at=b[1].find(k)
+		if at<0:continue
+		if at>0 and rank(i,b[1][at-1])==0:return "קודם צריך ללמוד: "+DB.SKILL[i][b[1][at-1]][0]
+		if int(h.lv)<DB.NEED_LV[at]:return "נפתח בדרגה %d"%DB.NEED_LV[at]
+	if int(h.pts)<1:return "אין נקודות כוח פנויות"
+	return ""
+func learn(i:int,k:int):
+	if learn_block(i,k)!="":return
+	S.party[i].pts-=1
+	S.party[i].sk[str(k)]=rank(i,k)+1
+	sound("sfx_magic")
+	toast("%s למדה: %s, דרגה %d"%[DB.SIS[i],DB.SKILL[i][k][0],rank(i,k)],"skill/%d_%d.webp"%[i,k])
+func wear(i:int,gear_at:int):
+	var q=S.gear[gear_at]
+	var slot=int(q[2])
+	var old=S.party[i].eq[slot]
+	S.party[i].eq[slot]=[int(q[1]),int(q[3])]
+	S.gear[gear_at]=[i,int(old[0]),slot,int(old[1])]
+	fill_caps()
+	sound("sfx_equip")
+	if mode=="field":world.refresh()
+func wear_acc(i:int,idn:String):
+	var k=DB.ITEM[idn][2]
+	var old=S.party[i].acc[k]
+	spend(idn)
+	S.party[i].acc[k]=idn
+	if old!="":add(old)
+	fill_caps()
+	sound("sfx_equip")
+func unwear_acc(i:int,k:String):
+	if S.party[i].acc[k]=="":return
+	add(S.party[i].acc[k])
+	S.party[i].acc[k]=""
+	fill_caps()
+	sound("sfx_equip")
+## Using something outside a fight. Returns false when it would be wasted.
+func use_item(idn:String,i:int)->bool:
+	var e=DB.ITEM[idn][4]
+	if e.has("point"):
+		for h in S.party:h.pts=int(h.pts)+1
+		spend(idn)
+		sound("sfx_magic")
+		toast("לכל אחות נוספה נקודת כוח!",DB.item_icon(idn))
+		return true
+	if e.has("home"):
+		if S.map=="village":
+			toast("אתן כבר בכפר.")
+			return false
+		spend(idn)
+		scr.close()
+		travel("village","")
+		return true
+	if e.has("reveal"):
+		spend(idn)
+		world.reveal=1
+		scr.open("map")
+		toast("כל התיבות באזור מסומנות במפה הקטנה.",DB.item_icon(idn))
+		return true
+	var done=false
+	for j in (range(3) if e.has("party") else [i]):
+		var h=S.party[j]
+		var s=stats(j)
+		if int(h.hp)<=0:
+			if e.has("revive"):
+				h.hp=int(s.hp*e.revive)
+				done=true
+			elif e.has("party"):pass
+			continue
+		if e.has("heal") and int(h.hp)<int(s.hp):
+			h.hp=mini(int(s.hp),int(h.hp+maxf(e.get("flat",0),s.hp*e.heal)))
+			done=true
+		if e.has("mana") and int(h.mp)<int(s.mp):
+			h.mp=mini(int(s.mp),int(h.mp+maxf(e.get("flat",0),s.mp*e.mana)))
+			done=true
+	if done:
+		spend(idn)
+		sound("sfx_heal")
+	else:toast("זה לא יעזור לה עכשיו.")
+	return done
+# ------------------------------------------------------------------ fights
+func encounter(f,first:int):
+	if busy:return
+	var kinds=[f.id]
+	var t=DB.place_tier(S.map)
+	var near_=DB.REGION[t]
+	var pool=[]
+	for q in world.m.foes:if int(q[0])!=f.id:pool.append(int(q[0]))
+	var n=int(f.get_meta("count"))+(1 if randf()<.35 and int(S.fights)>2 else 0)
+	for i in n-1:kinds.append(f.id if randf()<.6 or pool.is_empty() else pool.pick_random())
+	begin({"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":S.map,"from":f,"near":near_})
+func begin(spec:Dictionary):
+	busy=true
+	if S.map.begins_with("lair_") or S.map in ["mines"]:spec.arena=S.map
+	var pic=K.pic("arena/%s.webp"%spec.arena)
+	sound("sfx_battle")
+	world.shake=8
+	scr.flash=1.0
+	music("boss2" if spec.has("boss") else "battle")
+	await get_tree().create_timer(.28).timeout
+	veil_to=1
+	await get_tree().create_timer(.42).timeout
+	mode="fight"
+	fight.visible=true
+	world.visible=false
+	sky.visible=false
+	fight.begin(spec,pic)
+	veil_to=0
+	busy=false
+func fight_over(win:bool,spec:Dictionary,fled:=false):
+	busy=true
+	veil_to=1
+	await get_tree().create_timer(.45).timeout
+	fight.clear()
+	fight.visible=false
+	world.visible=true
+	sky.visible=true
+	mode="field"
+	for h in S.party:h.hp=maxi(int(h.hp),1)
+	music("boss" if S.map.begins_with("lair_") else world.m.tune)
+	if win:
+		S.fights=int(S.fights)+1
+		if spec.has("from") and is_instance_valid(spec.from):world.calm(spec.from)
+	elif not fled:
+		heal_all()
+		world.open(S.map,"",Vector2(S.at[0],S.at[1]) if S.at is Array else null)
+	veil_to=0
+	busy=false
+	S.at=[world.here().x,world.here().y] if win else S.at
+	store()
+	if win and spec.has("boss"):boss_calmed(spec.boss)
+	elif not win and not fled:say([["lily","ששש. זה היה רק חלום רע. נחתן, ואפשר לנסות שוב."],["1","הפעם אני הולכת ראשונה."]])
+func boss_meet(b):
+	if locked():return
+	world.path=[]
+	for d in world.dolls:d.dir=4
+	speak("pre%d"%b.id,func():begin({"foes":[b.id],"boss":b.id,"tier":DB.place_tier(S.map)+.25,"first":0,"arena":S.map}))
+func boss_calmed(b:int):
+	world.set_flag("boss")
+	S.seals=int(S.seals)+1
+	for h in S.party:h.pts=int(h.pts)+1
+	var t=DB.place_tier(S.map)
+	var set_=DB.TIER[t+1]
+	store()
+	world.open(S.map,"",Vector2(S.at[0],S.at[1]))
+	sound("victory")
+	var gear=[]
+	for i in 3:if not has_gear(i,set_,5):gear.append([i,set_,5])
+	speak("post%d"%b,func():gift({"b6":150+120*t,"b5":1},"חותם כוכב %d מתוך 9"%int(S.seals),gear,func():
+		store()
+		if b==8:travel("bedroom","")))
+func note_foe(k:int):
+	S.kind[str(k)]=int(S.kind.get(str(k),0))+1
+	for q in S.quests:
+		if int(S.quests[q])>=0 and DB.QUEST[q][3]=="foe" and DB.QUEST[q][4]==k:
+			S.quests[q]=mini(DB.QUEST[q][5],int(S.quests[q])+1)
+# ------------------------------------------------------------------ memory
+func store():
+	if mode=="title":return
+	var f=FileAccess.open(save_path,FileAccess.WRITE)
+	if f:f.store_string(JSON.stringify(S))
+func restore():
+	var d=JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if not d is Dictionary:return
+	for k in d:S[k]=d[k]
+	for k in ["coins","seals","lead","fights"]:S[k]=int(S[k])
+	for i in S.calm.keys():if S.calm[i]<S.time:S.calm.erase(i)
+func load_conf():
+	var c=ConfigFile.new()
+	if c.load("user://hermanas-v3.cfg")==OK:for k in conf:conf[k]=c.get_value("a",k,conf[k])
+	if conf.full and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+func store_conf():
+	var c=ConfigFile.new()
+	for k in conf:c.set_value("a",k,conf[k])
+	c.save("user://hermanas-v3.cfg")
+func music(n:String):
+	if tune==n:return
+	tune=n
+	if tune_player:old_tunes.append(tune_player)
+	tune_player=AudioStreamPlayer.new()
+	var s=load("res://music/%s.wav"%n)
+	if s is AudioStreamWAV and n!="victory":
+		s.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		s.loop_end=int(s.get_length()*s.mix_rate)
+	tune_player.stream=s
+	tune_player.volume_db=-30
+	add_child(tune_player)
+	tune_player.play()
+func sound(n:String,db:=0.0):
+	if conf.sound<=.01:return
+	var path="res://music/%s.wav"%n
+	if not ResourceLoader.exists(path):return
+	if not players.has(n):
+		var p=AudioStreamPlayer.new()
+		p.stream=load(path)
+		p.max_polyphony=4
+		add_child(p)
+		players[n]=p
+	players[n].volume_db=linear_to_db(conf.sound)-5+db
+	players[n].pitch_scale=randf_range(.96,1.05)
+	players[n].play()

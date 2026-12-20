@@ -1,0 +1,1241 @@
+extends Node2D
+## A fight, seen from the side. Sisters on the right, creatures on the left, everything moves with weight and comes back to its place.
+const K=preload("res://src/realm/kit.gd")
+const DB=preload("res://src/realm/db.gd")
+const Doll=preload("res://src/realm/doll.gd")
+const Actor=preload("res://src/realm/actor.gd")
+const FX=preload("res://src/realm/fx.gd")
+const GOLD=Color("#f3cf7e")
+const PALE=Color("#f7efd9")
+const SOFT=Color("#b9c3e2")
+const W=6
+const HOME=[Vector2(1128,458),Vector2(985,548),Vector2(1136,648)]
+const DEN=[[],[Vector2(440,560)],[Vector2(560,478),Vector2(380,622)],[Vector2(606,446),Vector2(330,510),Vector2(512,636)],[Vector2(630,440),Vector2(356,446),Vector2(556,634),Vector2(270,640)]]
+const CMD=[["hit","תקיפה"],["skill","כוחות"],["item","תיק"],["guard","הגנה"],["bond","קשר אחיות"],["flee","נסיגה"]]
+signal chosen(act)
+signal never                # what a closed fight waits for, so none of its steps can touch what is gone
+var g
+var spec={}
+var units=[]
+var stage
+var bg
+var dim
+var floor_
+var cast
+var sky
+var now=null
+var menu=""
+var act={}
+var cursor=0
+var aim=null
+var ring={}
+var words=[]
+var call=["",0.0,""]
+var token=0
+var auto=false
+var fast=false
+var shake=0.0
+var t=0.0
+var zoom=1.0
+var eye=Vector2(720,405)
+var over=""
+var prize={}
+var last_hero=-1
+var last_perfect=false
+var sim=false
+var turn_count=0
+func clear():
+	token+=1
+	for c in get_children():c.queue_free()
+	units=[]
+	stage=null
+	now=null
+	menu=""
+	ring={}
+	words=[]
+	over=""
+func begin(s:Dictionary,pic:Texture2D):
+	clear()
+	spec=s
+	var me=token
+	zoom=1.0
+	eye=Vector2(720,405)
+	call=["",0.0,""]
+	last_hero=-1
+	turn_count=0
+	stage=Node2D.new()
+	stage.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(stage)
+	bg=Sprite2D.new()
+	bg.texture=pic
+	bg.position=Vector2(720,405)
+	bg.scale=Vector2.ONE*.93
+	stage.add_child(bg)
+	dim=ColorRect.new()
+	dim.color=Color(.03,.02,.14,0)
+	dim.position=Vector2(-200,-200)
+	dim.size=Vector2(1900,1300)
+	dim.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stage.add_child(dim)
+	floor_=Node2D.new()
+	stage.add_child(floor_)
+	cast=Node2D.new()
+	cast.y_sort_enabled=true
+	stage.add_child(cast)
+	sky=Node2D.new()
+	stage.add_child(sky)
+	for i in 3:
+		var st=g.stats(i)
+		var d=Doll.new()
+		d.dress(i,g.looks(i))
+		d.dir=W
+		d.scale=Vector2.ONE*(1.42+(HOME[i].y-560)*.0007)
+		d.position=HOME[i]+Vector2(560,0)
+		cast.add_child(d)
+		var h=g.S.party[i]
+		units.append({"side":0,"who":i,"name":DB.SIS[i],"node":d,"home":HOME[i],"hp":float(h.hp),"max":float(st.hp),"mp":float(h.mp),"mmax":float(st.mp),"atk":st.atk,"def":st.def,"spd":st.spd,"crit":st.crit,"stats":st,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"tall":226.0})
+	var boss=spec.has("boss")
+	for i in spec.foes.size():
+		var id=spec.foes[i]
+		var row=DB.BOSS[id] if boss else DB.FOE[id]
+		var s2=DB.foe_stats(spec.tier)
+		var a=Actor.new()
+		a.setup("boss" if boss else "foe",id,.96 if boss else .68,"stand" if boss else "fly" if row[7]=="fly" else "stand")
+		var den=DEN[spec.foes.size()][i]
+		if boss:den=Vector2(390,640)
+		a.position=den-Vector2(600,0)
+		a.face=1
+		cast.add_child(a)
+		var hp=s2.hp*(8.0-.36*spec.tier if boss else randf_range(.92,1.08)*(1.22 if row[-1]=="stomp" else 1.0))
+		units.append({"side":1,"id":id,"boss":boss,"name":row[0],"node":a,"home":den,"hp":hp,"max":hp,"mp":0.0,"mmax":1.0,"atk":s2.atk*(1.2 if boss else 1.0),"def":s2.def*(1.25 if boss else 1.0),"spd":s2.spd*(1.55 if boss else randf_range(.9,1.12)),"crit":.05,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"weak":row[1],"tough":row[2],"known":int(g.S.kind.get(str(id),0))>0,"trick":row[5],"turns":0,"tall":370.0 if boss else 190.0})
+	for u in units:
+		u.next=randf_range(.2,1.0)*100.0/u.spd
+		if u.side==0 and spec.first==1:u.next*=.1
+		if u.side==1 and spec.first==-1:u.next*=.1
+	enter(me)
+func enter(me):
+	for u in units:
+		var n=u.node
+		if u.side==0:
+			n.play(Doll.RUN,true,14)
+			var w=n.create_tween()
+			w.tween_interval(.15*u.who/pace())
+			w.tween_property(n,"position",u.home,.75/pace()).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+			w.tween_callback(func():n.play(Doll.IDLE))
+		else:
+			n.walking=true
+			var w=n.create_tween()
+			w.tween_property(n,"position",u.home,.85/pace()).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+			w.tween_callback(func():n.walking=false)
+	if spec.first!=0:shout("תפסתן אותם ראשונות!" if spec.first==1 else "הפתיעו אתכן!","")
+	elif spec.has("boss"):shout(DB.BOSS[spec.boss][0],"")
+	await wait(1.35)
+	if me==token:loop(me)
+func pace()->float:return 40.0 if sim else 1.7 if fast else 1.0
+func wait(s:float):
+	var me=token
+	if sim:await get_tree().process_frame
+	else:await get_tree().create_timer(s/pace()).timeout
+	if me!=token:await never
+func shout(s:String,icon:String):call=[s,1.7,icon]
+# ------------------------------------------------------------------ turns
+func eff(u,k:String)->float:
+	var v=u[k]
+	match k:
+		"atk":v*=(1.35 if u.st.has("might") else 1.0)*(.7 if u.st.has("weak") else 1.0)
+		"def":v*=(1.6 if u.st.has("guard") else 1.0)*(.6 if u.st.has("mark") else 1.0)
+		"spd":v*=(1.4 if u.st.has("haste") else 1.0)*(.65 if u.st.has("slow") else 1.0)
+	return v
+func alive(side:int)->Array:return units.filter(func(u):return u.side==side and u.hp>0)
+func line(n:int)->Array:
+	var q=[]
+	for u in units:if u.hp>0:q.append([u.next,u])
+	var out=[]
+	while out.size()<n and q.size()>0:
+		q.sort_custom(func(a,b):return a[0]<b[0])
+		out.append(q[0][1])
+		q[0][0]+=100.0/eff(q[0][1],"spd")
+	return out
+func loop(me):
+	while me==token:
+		if alive(1).is_empty():
+			win(me)
+			return
+		if alive(0).is_empty():
+			lose(me)
+			return
+		var u=line(1)[0]
+		var base=u.next
+		for v in units:v.next=maxf(0,v.next-base)
+		now=u
+		turn_count+=1
+		var skip=await dawn(u,me)
+		if me!=token:return
+		if u.hp>0 and not skip:
+			if u.side==0:
+				var a={}
+				if auto or sim:
+					await wait(.25)
+					a=think(u)
+				else:
+					menu="main"
+					cursor=0
+					aim=null
+					a=await chosen
+				if me!=token:return
+				menu=""
+				await do(u,a,me)
+			else:await foe_turn(u,me)
+			if me!=token:return
+		u.next+=100.0/eff(u,"spd")
+		for k in u.st.keys():
+			if k=="veil" and u.get("veiled",false):continue
+			u.st[k]-=1
+			if u.st[k]<=0:u.st.erase(k)
+		now=null
+		keep()
+		if over!="":return
+		await wait(.16)
+func keep():
+	for u in units:
+		if u.side==0:
+			g.S.party[u.who].hp=int(u.hp)
+			g.S.party[u.who].mp=int(u.mp)
+## What happens by itself when a turn begins.
+func dawn(u,me)->bool:
+	for k in ["poison","burn"]:
+		if u.st.has(k):
+			var d=maxf(1,u.max*(.02 if u.get("boss",false) else .07))
+			u.hp=maxf(1,u.hp-d)
+			number(u,str(int(d)),Color(DB.TRICK_TINT[k]),26)
+			FX.play(sky,"act_10" if k=="poison" else "act_7",u.node.position+Vector2(0,-70),{"size":150,"fps":26*pace()})
+			await wait(.35)
+	if me!=token:return true
+	if u.st.has("regen"):heal(u,u.max*.09)
+	if u.side==0:
+		u.mp=minf(u.mmax,u.mp+2+u.stats.mpregen+u.mmax*.02)
+		if u.stats.hpregen>0 and u.hp<u.max:heal(u,u.max*u.stats.hpregen)
+	for k in ["sleep","stun"]:
+		if u.st.has(k):
+			number(u,"ישנה…" if k=="sleep" and u.side==0 else "ישן…" if k=="sleep" else "בהלם",Color(DB.TRICK_TINT[k]),26)
+			FX.play(sky,"act_8",u.node.position+Vector2(0,-u.tall),{"size":130,"fps":22*pace()})
+			await wait(.8)
+			return true
+	return false
+func think(u)->Dictionary:
+	var f=alive(1)
+	f.sort_custom(func(a,b):return a.hp<b.hp)
+	var hurt=alive(0)
+	hurt.sort_custom(func(a,b):return a.hp/a.max<b.hp/b.max)
+	if g.S.bond>=1:return {"k":"bond"}
+	var down=units.filter(func(x):return x.side==0 and x.hp<=0)
+	if down.size()>0 and int(g.S.bag.get("b5",0))>0:return {"k":"item","id":"b5","to":down[0]}
+	var best={"k":"hit","to":f[0]}
+	var score=0.0
+	for key in g.S.party[u.who].sk:
+		var n=int(key)
+		var q=DB.SKILL[u.who][n]
+		if q[3]>u.mp:continue
+		if q[6].has("heal") and hurt[0].hp/hurt[0].max<.5:return {"k":"skill","n":n,"to":hurt[0]}
+		if q[2]=="hit":
+			var v=DB.strength(u.who,n,g.rank(u.who,n))*q[6].get("hits",1)*(f.size() if q[5]=="all" else 1)
+			if v>score:
+				score=v
+				best={"k":"skill","n":n,"to":f[0]}
+	if hurt[0].hp/hurt[0].max<.34 and int(g.S.bag.get("b0",0))>0:return {"k":"item","id":"b0","to":hurt[0]}
+	return best if score>1.2 else {"k":"hit","to":f[0]}
+# ------------------------------------------------------------------ what a sister does
+func do(u,a:Dictionary,me):
+	if a.k in ["hit","skill"] and a.get("to") and a.to.hp<=0 and a.to.side==1 and alive(1).size()>0:a.to=alive(1)[0]
+	match a.k:
+		"hit":await plain(u,a.to,me)
+		"skill":await power(u,a.n,a.to,me)
+		"item":await use(u,a.id,a.to,me)
+		"guard":
+			u.st["guard"]=2
+			u.mp=minf(u.mmax,u.mp+u.mmax*.1)
+			FX.play(sky,"aid_3",u.node.position+Vector2(0,-100),{"size":270,"fps":24*pace()})
+			g.sound("sfx_guard",-6)
+			number(u,"מוכנה להגן",Color("#9fc4e8"),24)
+			await wait(.6)
+		"bond":await together(u,me)
+		"flee":
+			FX.play(sky,"act_12",Vector2(1040,500),{"size":420,"fps":20})
+			g.sound("sfx_shadow")
+			if randf()<.72:
+				over="flee"
+				for h in alive(0):
+					h.node.dir=2
+					h.node.play(Doll.RUN,true,15)
+					h.node.create_tween().tween_property(h.node,"position:x",1700.0,.7)
+				await wait(.55)
+				keep()
+				g.fight_over(false,spec,true)
+			else:
+				number(u,"הדרך חסומה!",Color("#ffb08a"),28)
+				await wait(.7)
+func tween_t(d,to:float,s:float):
+	d.moving=true
+	var w=d.create_tween()
+	w.tween_property(d,"t",to,s/pace())
+func rest(u):
+	u.node.moving=false
+	u.node.play(Doll.IDLE)
+	u.node.dir=W
+## Runs up, and plants her feet beside the target.
+func run_to(u,p:Vector2):
+	var d=u.node
+	var way=p-d.position
+	if way.length()<4:return
+	d.dir=Doll.facing(way) if absf(way.y)>absf(way.x)*.45 else W if way.x<0 else 2
+	d.moving=false
+	d.play(Doll.RUN,true,17*pace())
+	var s=clampf(way.length()/1250.0,.16,.5)
+	d.create_tween().tween_property(d,"position",p,s/pace()).set_trans(Tween.TRANS_SINE)
+	for i in 3:
+		FX.play(floor_,"act_0",d.position+way*i/3.0+Vector2(14,-6),{"size":120,"fps":30*pace()})
+		await wait(s/3)
+	d.position=p
+	d.dir=W
+## Springs back home facing the creatures, the way a trained fighter would.
+func hop_back(u):
+	var d=u.node
+	d.dir=W
+	d.play(Doll.JUMP,false)
+	d.moving=true
+	d.t=0
+	var s=.44
+	var from=d.position
+	if sim:
+		d.position=u.home
+		rest(u)
+		return
+	var w=d.create_tween()
+	w.tween_method(func(q):
+		d.position=from.lerp(u.home,q)
+		d.air=sin(q*PI)*86
+		d.t=q*7.9,0.0,1.0,s/pace())
+	g.sound("sfx_jump",-10)
+	await wait(s)
+	d.air=0
+	d.position=u.home
+	FX.play(floor_,"act_4",u.home+Vector2(0,-8),{"size":170,"fps":30*pace()})
+	rest(u)
+## The closing ring. 2 = exactly on time, 1 = close, 0 = missed.
+func beat(p:Vector2,s:float,good:bool)->int:
+	if sim or auto:
+		await wait(s)
+		return 1 if randf()<.6 else 0
+	ring={"p":p,"t":0.0,"s":s/pace(),"good":good,"hit":-1}
+	var me=token
+	while me==token and ring.has("t") and ring.t<ring.s:await get_tree().process_frame
+	if me!=token:await never
+	var r=ring.get("hit",-1)
+	ring={}
+	if r<=0:return 0
+	number_at(p+Vector2(0,-120),"מושלם!" if r==2 else "יפה",Color("#ffe07a") if r==2 else Color("#b9f0d8"),34 if r==2 else 26)
+	if r==2:
+		g.sound("sfx_perfect",-3)
+		bond(.07)
+	else:bond(.03)
+	return r
+func bond(v:float):g.S.bond=clampf(g.S.bond+v*(1+g.sum("bond")),0,1)
+func tap():
+	if over=="win":
+		finish()
+		return
+	if ring.has("t") and ring.hit<0:
+		var left=ring.s-ring.t
+		var k=1.5 if g.conf.ease else 1.0
+		ring.hit=2 if left<.13*k else 1 if left<.3*k else 0
+		if ring.hit==0:g.sound("sfx_open",-14)
+	elif menu in ["skill","item"]:back()
+func plain(u,v,me):
+	var d=u.node
+	if u.who==1:
+		await run_to(u,v.node.position+Vector2(128 if not v.get("boss",false) else 190,5))
+		if me!=token:return
+		d.play(Doll.ATTACK,false)
+		tween_t(d,3.0,.26)
+		var q=await beat(mid(v),.3,true)
+		if me!=token:return
+		tween_t(d,7.9,.34)
+		g.sound("sfx_slash")
+		push(d,-34,-.1)
+		spark("s1_0_2",v,190)
+		strike(u,v,.62,"rose",q)
+		await wait(.13)
+		g.sound("sfx_slash",-3)
+		strike(u,v,.62,"rose",q,{"soft":true})
+		await wait(.24)
+		await chain(u,v,q,me)
+		await hop_back(u)
+	else:
+		d.moving=false
+		d.play(Doll.ATTACK,false)
+		tween_t(d,3.4,.34)
+		if u.who==0:FX.play(sky,"s0_0_0",d.position+Vector2(-40,-110),{"size":150,"fps":20*pace()})
+		var q=await beat(mid(v),.42,true)
+		if me!=token:return
+		tween_t(d,7.9,.36)
+		g.sound("sfx_magic" if u.who==0 else "sfx_arrow")
+		push(d,-16 if u.who==0 else 14,-.06 if u.who==0 else .05)
+		await shoot("s%d_0_1"%u.who,hand(u),mid(v),150 if u.who==0 else 170)
+		if me!=token:return
+		spark("s%d_0_2"%u.who,v,200)
+		strike(u,v,1.12,"light",q)
+		await wait(.22)
+		await chain(u,v,q,me)
+		rest(u)
+	last_hero=u.who
+## Two sisters in a row, both exactly on time, on the same creature: a joint finish.
+func chain(u,v,q:int,me):
+	var pair=last_hero
+	var good=last_perfect and q==2
+	last_perfect=q==2
+	if not good or pair<0 or pair==u.who or v.hp<=0:return
+	var k=8+[0,2,1][(pair+u.who)-1] if pair+u.who<3 else 9
+	if pair+u.who==1:k=8
+	elif pair+u.who==3:k=9
+	else:k=10
+	shout(["כוכב וּורד","ורד וחץ","ירח ועלה"][k-8],"")
+	FX.play(sky,"aid_%d"%k,mid(v),{"size":330,"fps":22*pace()})
+	units[pair].node.play(Doll.ATTACK,false,13*pace())
+	g.sound("sfx_magic")
+	await wait(.5)
+	if me!=token:return
+	if v.hp>0:strike(units[pair],v,.8,"light",1)
+	rest(units[pair])
+	await wait(.25)
+## The whole body goes into the blow, then settles back.
+func push(d,dx:float,lean:float):
+	if sim:return
+	var x=d.position.x
+	var w=d.create_tween()
+	w.tween_property(d,"position:x",x+dx,.07/pace()).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	w.parallel().tween_property(d,"rotation",lean,.07/pace())
+	w.tween_property(d,"position:x",x,.18/pace()).set_trans(Tween.TRANS_SINE)
+	w.parallel().tween_property(d,"rotation",0.0,.18/pace())
+func mid(v)->Vector2:return v.node.position+Vector2(0,-v.tall*.5)
+func hand(u)->Vector2:return u.node.position+Vector2(-70,-116)
+func spark(file:String,v,size:float):FX.play(sky,file,mid(v)+Vector2(randf_range(-12,12),randf_range(-14,14)),{"size":size,"fps":24*pace(),"flip":true})
+func shoot(file:String,a:Vector2,b:Vector2,size:float,arc:=0.0):
+	var f=FX.play(sky,file,a,{"size":size,"loops":0,"fps":28,"flip":b.x<a.x})
+	var s=clampf(a.distance_to(b)/2100.0,.16,.42)/pace()
+	var w=f.create_tween()
+	w.tween_method(func(q):f.position=a.lerp(b,q)+Vector2(0,-sin(q*PI)*arc),0.0,1.0,s)
+	w.tween_callback(f.queue_free)
+	await wait(s*pace())
+func shade(a:float,s:=.25):create_tween().tween_property(dim,"color:a",a,s/pace())
+func look(p:Vector2,z:float,s:=.3):
+	if sim:return
+	var w=create_tween().set_parallel()
+	w.tween_property(self,"eye",p,s/pace()).set_trans(Tween.TRANS_SINE)
+	w.tween_property(self,"zoom",z,s/pace()).set_trans(Tween.TRANS_SINE)
+func power(u,n:int,v,me):
+	var q=DB.SKILL[u.who][n]
+	var e=q[6]
+	var d=u.node
+	var rk=g.rank(u.who,n)
+	var pw=DB.strength(u.who,n,maxi(1,rk))
+	var f="s%d_%d_"%[u.who,n]
+	u.mp-=q[3]
+	shout(q[0],"skill/%d_%d.webp"%[u.who,n])
+	var grand=q[7].begins_with("grand")
+	shade(.62 if grand else .34)
+	if grand:look(d.position.lerp(Vector2(720,405),.45)+Vector2(-40,-60),1.17)
+	d.moving=false
+	d.play(Doll.ATTACK,false)
+	tween_t(d,2.6,.3)
+	FX.play(floor_,f+"0",d.position+Vector2(0,-96),{"size":330 if grand else 270,"fps":15*pace()})
+	g.sound("sfx_shadow" if q[8]=="shadow" else "sfx_magic",-3)
+	await wait(.85 if grand else .52)
+	if me!=token:return
+	if q[2]=="aid":
+		tween_t(d,7.9,.4)
+		await grace(u,n,v,pw,me)
+		shade(0)
+		await wait(.3)
+		rest(u)
+		last_perfect=false
+		return
+	var list=alive(1) if q[5]=="all" else [v]
+	var heart=Vector2.ZERO
+	for x in list:heart+=mid(x)/list.size()
+	if grand:look(heart.lerp(Vector2(720,405),.35),1.12)
+	var hits=int(e.get("hits",1))
+	var r=0
+	match q[7]:
+		"dash":
+			if n==10 or n==1:                       # she crosses through the shadow
+				FX.play(sky,f+"1",d.position+Vector2(0,-100),{"size":240,"fps":34*pace(),"flip":true})
+				d.create_tween().tween_property(d,"light:a",.0,.12/pace())
+				await wait(.16)
+				d.position=v.node.position+Vector2(120 if not v.get("boss",false) else 185,5)
+				d.create_tween().tween_property(d,"light:a",1.0,.1/pace())
+			else:await run_to(u,v.node.position+Vector2(128 if not v.get("boss",false) else 190,5))
+			if me!=token:return
+			d.play(Doll.ATTACK,false)
+			d.t=0
+			tween_t(d,3.0,.26)
+			r=await beat(mid(v),.32,true)
+			if me!=token:return
+			for i in hits:
+				d.t=3.0
+				tween_t(d,7.9,.3)
+				g.sound("sfx_slash")
+				push(d,-34,-.1)
+				FX.play(sky,f+"1",mid(v),{"size":290,"fps":34*pace(),"flip":true})
+				strike(u,v,pw,q[8],r,e)
+				await wait(.24)
+				if v.hp<=0:break
+			spark(f+"2",v,240)
+			await wait(.2)
+			await chain(u,v,r,me)
+			await hop_back(u)
+		"spin","grandash":
+			await run_to(u,heart+Vector2(150,110))
+			if me!=token:return
+			r=await beat(heart,.3,true)
+			if me!=token:return
+			for i in hits:
+				FX.play(sky,f+"1",heart,{"size":640 if grand else 500,"fps":(20 if grand else 30)*pace(),"flip":i%2==0})
+				d.play(Doll.ATTACK,false)
+				d.t=0
+				tween_t(d,7.9,.34)
+				if not sim:d.create_tween().tween_property(d,"position",heart+Vector2(-150 if i%2==0 else 150,110),.3/pace())
+				g.sound("sfx_slash")
+				await wait(.5 if grand else .22)
+				for x in list:if x.hp>0:
+					strike(u,x,pw,q[8],r,e)
+					spark(f+"2",x,220)
+				shake=14 if grand else 7
+				await wait(.22)
+			await hop_back(u)
+		"shot":
+			r=await beat(mid(v) if q[5]=="one" else heart,.4,true)
+			if me!=token:return
+			tween_t(d,7.9,.36)
+			if q[5]=="all":
+				g.sound("sfx_arrow")
+				for x in list:shoot(f+"1",hand(u),mid(x),190)
+				await wait(.36)
+				for x in list:
+					strike(u,x,pw,q[8],r,e)
+					spark(f+"2",x,220)
+			else:
+				for i in hits:
+					var x=v
+					if e.has("scatter") and alive(1).size()>0:x=alive(1)[i%alive(1).size()]
+					g.sound("sfx_arrow" if u.who==2 else "sfx_magic")
+					if hits>1:d.t=3.0
+					tween_t(d,7.9,.3)
+					await shoot(f+"1",hand(u),mid(x),210 if hits==1 else 160,60 if n==9 else 0)
+					if me!=token:return
+					spark(f+"2",x,230)
+					if x.hp>0:strike(u,x,pw,q[8],r,e)
+					await wait(.08)
+			await wait(.25)
+			if q[5]=="one":await chain(u,v,r,me)
+		"beam":
+			r=await beat(mid(v),.42,true)
+			if me!=token:return
+			tween_t(d,5.0,.2)
+			var a=hand(u)
+			var b=mid(v)
+			g.sound("sfx_beam")
+			FX.play(sky,f+"1",a.lerp(b,.5)+Vector2(20,0),{"size":a.distance_to(b)*1.25,"fps":22*pace(),"flip":true,"stretch":Vector2(1,.8)})
+			await wait(.34)
+			shake=9
+			strike(u,v,pw,q[8],r,e)
+			spark(f+"2",v,280)
+			tween_t(d,7.9,.4)
+			await wait(.4)
+			await chain(u,v,r,me)
+		"at":
+			r=await beat(mid(v),.4,true)
+			if me!=token:return
+			tween_t(d,7.9,.4)
+			FX.play(sky,f+"1",mid(v),{"size":300,"fps":22*pace()})
+			await wait(.45)
+			strike(u,v,pw,q[8],r,e)
+			spark(f+"2",v,230)
+			await wait(.35)
+		_:                                           # rain, burst, grand, grandshot
+			r=await beat(heart,.5,true)
+			if me!=token:return
+			tween_t(d,7.9,.45)
+			if q[7]=="grandshot":
+				g.sound("sfx_arrow")
+				look(Vector2(720,405),1.0,.25)
+				await shoot(f+"1",hand(u),heart+Vector2(-60,0),520)
+				flash(.7)
+			else:FX.play(sky,f+"1",heart+Vector2(0,-30),{"size":760 if grand else 600,"fps":(15 if grand else 19)*pace()})
+			g.sound("sfx_burst")
+			await wait(.3 if q[7]=="grandshot" else .7 if grand else .5)
+			if me!=token:return
+			if grand:flash(.8)
+			shake=18 if grand else 11
+			for x in list:
+				if x.hp>0:strike(u,x,pw,q[8],r,e)
+				spark(f+"2",x,260)
+			await wait(.5)
+	if me!=token:return
+	if e.has("bless"):for h in alive(0):heal(h,h.max*e.bless*(1+u.stats.healing))
+	if e.has("might") and q[2]=="hit":for h in alive(0):h.st["might"]=e.might
+	if e.has("dodge"):u.st["dodge"]=e.dodge
+	if e.has("haste_self"):u.st["haste"]=e.haste_self
+	last_hero=u.who
+	last_perfect=r==2
+	shade(0)
+	look(Vector2(720,405),1.0)
+	await wait(.2)
+	rest(u)
+func flash(a:float):
+	var r=ColorRect.new()
+	r.color=Color(1,.97,.86,a*.6)
+	r.size=Vector2(1900,1300)
+	r.position=Vector2(-200,-200)
+	r.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	stage.add_child(r)
+	var w=r.create_tween()
+	w.tween_property(r,"color:a",0.0,.4)
+	w.tween_callback(r.queue_free)
+## Powers that help.
+func grace(u,n:int,v,pw:float,me):
+	var q=DB.SKILL[u.who][n]
+	var e=q[6]
+	var f="s%d_%d_"%[u.who,n]
+	var list=alive(0) if q[5]=="party" else [u] if q[5]=="self" else [v]
+	if q[7]=="dome":
+		FX.play(sky,f+"1",Vector2(1030,470),{"size":620,"fps":20*pace()})
+		await wait(.5)
+	else:
+		for x in list:FX.play(sky,f+"1",x.node.position+Vector2(0,-100),{"size":290,"fps":22*pace()})
+		await wait(.4)
+	if me!=token:return
+	g.sound("sfx_heal")
+	for x in list:
+		FX.play(floor_,f+"2",x.node.position+Vector2(0,-60),{"size":240,"fps":20*pace()})
+		if e.has("heal"):heal(x,x.max*pw*(1+u.stats.healing))
+		if e.has("shield"):
+			x.shield=maxf(x.shield,x.max*pw+eff(u,"atk")*.4)
+			number(x,"מגן %d"%int(x.shield),Color("#8fd0ff"),26)
+		if e.has("mana") and x!=u:
+			x.mp=minf(x.mmax,x.mp+pw+x.mmax*.08)
+			number(x,"+%d מאנה"%int(pw),Color("#6fb8ff"),24)
+		if e.has("clean"):for k in ["poison","burn","weak","sleep","stun","slow"]:x.st.erase(k)
+		for k in ["might","haste","regen","guard","veil"]:
+			if e.has(k):
+				x.st[k]=e[k]+(1 if x==u else 0)
+				number(x,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),24)
+		if e.has("veil"):x.node.create_tween().tween_property(x.node,"light:a",.45,.3)
+	await wait(.35)
+func use(u,id:String,v,me):
+	var e=DB.ITEM[id][4]
+	g.spend(id)
+	shout(DB.ITEM[id][0],DB.item_icon(id))
+	u.node.play(Doll.JUMP,false,15*pace())
+	await wait(.35)
+	if me!=token:return
+	if e.has("delay"):
+		FX.play(sky,"foe_11",Vector2(420,480),{"size":560,"fps":18*pace()})
+		g.sound("sfx_shadow")
+		for x in alive(1):x.next+=60.0/eff(x,"spd")*(.5 if x.boss else 1.0)
+		await wait(.7)
+	else:
+		for x in (units.filter(func(k):return k.side==0) if e.has("party") else [v]):
+			if x.hp<=0:
+				if e.has("revive"):
+					x.hp=x.max*e.revive
+					x.next=40.0/x.spd
+					FX.play(sky,"aid_0",x.node.position+Vector2(0,-110),{"size":320,"fps":20*pace()})
+					wake(x)
+				continue
+			if e.has("heal"):
+				FX.play(sky,"aid_1",x.node.position+Vector2(0,-100),{"size":260,"fps":22*pace()})
+				heal(x,maxf(e.get("flat",0),x.max*e.heal))
+			if e.has("mana"):
+				FX.play(sky,"aid_2",x.node.position+Vector2(0,-100),{"size":240,"fps":22*pace()})
+				var m=maxf(e.get("flat",0),x.mmax*e.mana)
+				x.mp=minf(x.mmax,x.mp+m)
+				number(x,"+%d"%int(m),Color("#6fb8ff"),28)
+			if e.has("clean"):for k in ["poison","burn","weak","sleep","stun","slow"]:x.st.erase(k)
+			if e.has("regen"):x.st["regen"]=e.regen
+		g.sound("sfx_heal")
+		await wait(.6)
+	rest(u)
+func wake(x):
+	var d=x.node
+	var w=d.create_tween().set_parallel()
+	w.tween_property(d,"rotation",0.0,.3)
+	w.tween_property(d,"light",Color.WHITE,.3)
+	rest(x)
+## All three at once.
+func together(_u,me):
+	g.S.bond=0.0
+	shout("שלוש אחיות, לב אחד","")
+	shade(.75)
+	look(Vector2(860,440),1.14)
+	g.sound("sfx_start")
+	for h in alive(0):
+		h.node.moving=false
+		h.node.play(Doll.JUMP,false,12*pace())
+		FX.play(floor_,"s%d_11_0"%h.who,h.node.position+Vector2(0,-96),{"size":290,"fps":14*pace()})
+	await wait(.8)
+	if me!=token:return
+	FX.play(sky,"aid_11",Vector2(1010,360),{"size":620,"fps":15*pace()})
+	await wait(.9)
+	if me!=token:return
+	look(Vector2(600,420),1.1)
+	for h in alive(0):
+		h.node.play(Doll.ATTACK,false,13*pace())
+	var c=Vector2(420,480)
+	FX.play(sky,"s0_11_1",c,{"size":760,"fps":15*pace()})
+	g.sound("sfx_burst")
+	await wait(.5)
+	if me!=token:return
+	FX.play(sky,"s1_11_1",c,{"size":620,"fps":20*pace()})
+	flash(.9)
+	shake=22
+	for h in alive(0):
+		for x in alive(1):strike(h,x,1.5,["light","shadow","nature"][h.who],2,{"soft":true})
+		await wait(.22)
+	for h in units:if h.side==0:
+		if h.hp<=0:
+			h.hp=h.max*.3
+			wake(h)
+		else:heal(h,h.max*.4)
+	await wait(.5)
+	shade(0)
+	look(Vector2(720,405),1.0)
+	for h in alive(0):rest(h)
+# ------------------------------------------------------------------ hits and healing
+func strike(a,v,pw:float,el:String,q:int,e:={})->float:
+	if v.hp<=0:return 0.0
+	if v.side==0 and randf()<v.stats.dodge+(.35 if v.st.has("dodge") else 0.0):
+		number(v,"התחמקה!",Color("#ff9fd0"),28)
+		return 0.0
+	var def=eff(v,"def")*(0.25 if e.has("pierce") else 1.0)
+	var d=eff(a,"atk")*pw*randf_range(.94,1.07)*62.0/(62.0+def*(1.15 if v.side==1 else 1.0))
+	var crit=randf()<a.crit+e.get("crit",0.0) or a.st.has("veil") and a.side==0
+	if crit:d*=1.6
+	if a.side==0:
+		d*=[1.0,1.15,1.35][q]
+		if a.st.has("veil"):
+			a.st.erase("veil")
+			a.node.light.a=1.0
+		var soft=1.0
+		if el==v.weak:
+			soft=1.5
+			if not v.known:v.known=true
+		elif el==v.tough:soft=.65
+		d*=soft
+		if soft>1 and not words.any(func(w):return w.s=="נקודת חולשה!" and w.t<.9):number_at(mid(v)+Vector2(0,-v.tall*.5-70),"נקודת חולשה!",Color("#ffcf68"),24)
+	else:
+		d*=[1.0,.62,.34-.1*minf(1,v.stats.block)][q]
+		if g.conf.ease:d*=.6
+		if g.S.flags.get("bless",0)>0:d*=.97
+	d=maxf(1,d)
+	if v.shield>0:
+		var s=minf(v.shield,d)
+		v.shield-=s
+		d-=s
+		if v.shield<=0:FX.play(sky,"act_11",mid(v),{"size":240,"fps":24*pace()})
+	v.ghost=v.hp/v.max
+	v.hp=maxf(0,v.hp-d)
+	if d>=1:number(v,str(int(d)),Color("#ffe07a") if crit else Color("#ff9d9d") if v.side==0 else Color.WHITE,46 if crit else 36)
+	elif v.side==0:number(v,"נספג",Color("#8fd0ff"),26)
+	if crit:
+		FX.play(sky,"act_7",mid(v),{"size":260,"fps":28*pace()})
+		shake=maxf(shake,9)
+	if not sim:recoil(v,d/v.max)
+	if a.side==0:
+		for k in ["weak","slow","poison","mark","sleep"]:
+			if e.has(k) and v.hp>0 and (k!="sleep" or not v.boss or randf()<.35):
+				v.st[k]=e[k]
+				number(v,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),24)
+		if e.has("delay"):v.next+=45.0/eff(v,"spd")*(.5 if v.boss else 1.0)
+		if e.has("steal"):
+			var c=int(6+6*spec.tier+randi()%8)
+			g.S.coins+=c
+			number_at(mid(v)+Vector2(60,-40),"+%d מטבעות"%c,Color("#ffe07a"),24)
+			g.sound("sfx_coin",-6)
+	if v.hp<=0:fall(v)
+	return d
+func recoil(v,k:float):
+	var n=v.node
+	var push=clampf(14+k*60,14,46)*(1 if v.side==0 else -1)
+	if v.side==1:
+		n.flash(.22)
+		var b=n.body
+		var w=b.create_tween()
+		w.tween_property(b,"scale",Vector2(.86,1.1),.05)
+		w.tween_property(b,"scale",Vector2(1.08,.92),.08)
+		w.tween_property(b,"scale",Vector2.ONE,.16)
+	else:
+		n.light=Color(1.7,1.0,1.0,n.light.a)
+		n.create_tween().tween_property(n,"light",Color(1,1,1,n.light.a),.35)
+	var h=n.position
+	var w2=n.create_tween()
+	w2.tween_property(n,"position:x",h.x+push,.06)
+	w2.tween_property(n,"position:x",h.x,.24).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	g.sound("sfx_hit",-5)
+func fall(v):
+	v.st={}
+	v.shield=0
+	if v.side==1:
+		g.note_foe(v.id) if not v.boss else null
+		number_at(mid(v)+Vector2(0,-30),"נרגע!",Color("#b9f0d8"),32)
+		FX.play(sky,"act_17",mid(v),{"size":300,"fps":20*pace()})
+		if sim:v.node.visible=false
+		else:v.node.vanish(.9)
+	else:
+		var d=v.node
+		number(v,"נחה רגע",SOFT,28)
+		d.moving=false
+		d.play(Doll.IDLE)
+		var w=d.create_tween().set_parallel()
+		w.tween_property(d,"rotation",1.35,.4).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		w.tween_property(d,"light",Color(.6,.62,.8),.4)
+func heal(v,n:float):
+	if v.hp<=0:return
+	n=minf(n,v.max-v.hp)
+	if n<1:return
+	v.hp+=n
+	number(v,"+%d"%int(n),Color("#9be57c"),32)
+func number(v,s:String,c:Color,size:int):
+	var k=0
+	for w in words:if w.u==v and w.t<.6:k+=1
+	words.append({"u":v,"p":mid(v)+Vector2([0,62,-62,34,-34][k%5],-v.tall*.16-k*6),"s":s,"c":c,"z":size,"t":0.0})
+func number_at(p:Vector2,s:String,c:Color,size:int):words.append({"u":null,"p":p,"s":s,"c":c,"z":size,"t":0.0})
+# ------------------------------------------------------------------ what a creature does
+func foe_turn(u,me):
+	u.turns+=1
+	var herd=alive(0).filter(func(h):return not h.st.has("veil"))
+	if herd.is_empty():herd=alive(0)
+	var v=herd.pick_random()
+	if u.boss:await boss_turn(u,v,me)
+	else:
+		var row=DB.FOE[u.id]
+		var trick=u.turns%3==0 and u.trick!=""
+		if trick:shout(row[4],"")
+		await foe_hit(u,[v],row[3],1.35 if trick else 1.0,u.trick if trick else "",row[7]!="fly" or not trick,me)
+func boss_turn(u,v,me):
+	var row=DB.BOSS[u.id]
+	var mad=u.hp<u.max*.5
+	if mad and not u.get("mad",false):
+		u["mad"]=true
+		u.atk*=1.14
+		shout("%s מתעורר!"%row[0] if not u.id in [2,6] else "%s מתעוררת!"%row[0],"")
+		FX.play(sky,"foe_%d"%row[3][0],mid(u),{"size":520,"fps":18*pace()})
+		shake=16
+		await wait(.9)
+		if me!=token:return
+	if u.turns%4==0 or mad and u.turns%3==0:
+		shout(row[4][1],"")
+		await foe_hit(u,alive(0),row[3][1],.92,row[5] if randf()<.5 else "",false,me)
+	elif u.turns%2==0:
+		shout(row[4][0],"")
+		await foe_hit(u,[v],row[3][0],1.4,row[5],false,me)
+	else:await foe_hit(u,[v],row[3][0],1.0,"",true,me)
+func foe_hit(u,list:Array,sheet:int,pw:float,trick:String,close:bool,me):
+	var n=u.node
+	var from=u.home
+	var hold=.62
+	for v in list:FX.play(floor_,"warn_%d"%(sheet%12),v.node.position+Vector2(0,-8),{"size":250,"fps":16/hold*pace()*.9,"stretch":Vector2(1,.9)})
+	if not sim:                                       # gathers itself, then springs
+		var b=n.body.create_tween()
+		b.tween_property(n.body,"scale",Vector2(1.14,.84),.22/pace())
+		b.tween_property(n.body,"scale",Vector2(.9,1.12),.1/pace())
+		b.tween_property(n.body,"scale",Vector2.ONE,.18/pace())
+	await wait(.24)
+	if me!=token:return
+	var to=from
+	if close:to=list[0].node.position-Vector2(150 if not u.boss else 235,-4)
+	else:to=from+Vector2(70,0)
+	if sim:n.position=to
+	else:
+		n.walking=true
+		var g0=n.gait
+		var w=n.create_tween()
+		if close:
+			n.gait="jump"
+			w.tween_method(func(q):
+				n.position=from.lerp(to,q)
+				n.air=sin(q*PI)*(120 if g0!="fly" else 60),0.0,1.0,.42/pace()).set_trans(Tween.TRANS_SINE)
+			w.tween_callback(func():
+				n.gait=g0
+				n.walking=false
+				shake=maxf(shake,5))
+		else:w.tween_property(n,"position",to,.3/pace())
+	var c=Vector2.ZERO
+	for v in list:c+=mid(v)/list.size()
+	var q=await beat(c,.56,false)
+	if me!=token:return
+	g.sound("sfx_shadow" if sheet in [6,9,11] else "sfx_burst" if not close else "sfx_hit",-3)
+	var big=list.size()>1
+	if not close and not big:shoot("foe_%d"%sheet,mid(u),c,240)
+	if not close:await wait(.12)
+	if big:
+		FX.play(sky,"foe_%d"%sheet,c,{"size":560,"fps":19*pace()})
+		shake=12
+	for v in list:
+		if not big:FX.play(sky,"foe_%d"%sheet,mid(v),{"size":270,"fps":23*pace()})
+		if q>0:
+			FX.play(sky,"act_6",mid(v),{"size":220,"fps":26*pace()})
+			g.sound("sfx_guard",-4)
+		strike(u,v,pw,"",q)
+		if trick!="" and q<2 and v.hp>0 and randf()<.75-.3*q:
+			v.st[trick]=2 if trick in ["poison","burn","weak","slow"] else 1
+			number(v,DB.TRICK_NAME[trick],Color(DB.TRICK_TINT[trick]),24)
+	await wait(.34)
+	if me!=token:return
+	if sim:n.position=from
+	else:
+		n.walking=true
+		var at=n.position
+		var g1=n.gait
+		n.gait="jump"
+		var w=n.create_tween()
+		w.tween_method(func(k):
+			n.position=at.lerp(from,k)
+			n.air=sin(k*PI)*(60 if close else 0),0.0,1.0,.34/pace())
+		await wait(.36)
+		n.walking=false
+		n.gait=g1
+		n.air=0
+# ------------------------------------------------------------------ the end
+func lose(me):
+	over="lose"
+	await wait(1.1)
+	if me==token:g.fight_over(false,spec)
+func win(me):
+	over="won"
+	keep()
+	var s=DB.foe_stats(spec.tier)
+	var boss=spec.has("boss")
+	var n=spec.foes.size()
+	var xp=int(s.xp*(8 if boss else n))
+	var gold=int(s.coins*(9 if boss else n)*(1+g.sum("coins"))*randf_range(.9,1.15))
+	var loot={}
+	for id in spec.foes:
+		if boss:
+			loot["b10"]=2
+			loot["b11"]=3
+		elif randf()<.5+g.sum("luck"):
+			var k=DB.FOE[id][6].pick_random()
+			loot[k]=loot.get(k,0)+1
+	var gear=[]
+	if not boss and randf()<.08+g.sum("luck")*.2:
+		var set_=DB.TIER[mini(9,int(spec.tier)+1)]
+		var i=randi()%3
+		var slot=randi()%5
+		if not g.has_gear(i,set_,slot):gear.append([i,set_,slot])
+	g.S.coins+=gold
+	for k in loot:g.add(k,loot[k])
+	for q in gear:g.S.gear.append([q[0],q[1],q[2],0])
+	var ups=[]
+	for i in 3:
+		var h=g.S.party[i]
+		if int(h.hp)<=0:h.hp=int(g.stats(i).hp*.25)
+		ups.append(g.gain(h,xp))
+	if g.S.flags.get("bless",0)>0:g.S.flags["bless"]-=1
+	prize={"xp":xp,"gold":gold,"loot":loot,"gear":gear,"ups":ups,"t":0.0}
+	if sim:
+		over="win"
+		finish()
+		return
+	await wait(.7)
+	if me!=token:return
+	g.music("victory")
+	FX.play(sky,"aid_4",Vector2(1010,250),{"size":360,"fps":16})
+	for u in units:if u.side==0:
+		if u.hp<=0:wake(u)
+		u.node.moving=false
+		u.node.dir=0
+		u.node.play(Doll.JUMP,true,11)
+		if ups[u.who]>0:FX.play(sky,"aid_5",u.node.position+Vector2(0,-110),{"size":330,"fps":17})
+	await wait(.9)
+	for u in units:if u.side==0 and is_instance_valid(u.node):u.node.play(Doll.IDLE)
+	if me==token:over="win"
+func finish():
+	if over!="win" or prize.t<.5 and not sim:return
+	over="done"
+	g.fight_over(true,spec)
+# ------------------------------------------------------------------ hands
+func key(k:int,go:bool):
+	if over=="win":
+		if go:finish()
+		return
+	if ring.has("t"):
+		if go:tap()
+		return
+	if menu=="":return
+	if k==KEY_ESCAPE or k==KEY_BACKSPACE:
+		back()
+		return
+	var list=options()
+	if list.is_empty():return
+	if k in [KEY_LEFT,KEY_UP,KEY_A,KEY_W]:cursor=posmod(cursor+(1 if k in [KEY_LEFT,KEY_A] else -1),list.size())
+	elif k in [KEY_RIGHT,KEY_DOWN,KEY_D,KEY_S]:cursor=posmod(cursor+(-1 if k in [KEY_RIGHT,KEY_D] else 1),list.size())
+	elif go:choose(list[clampi(cursor,0,list.size()-1)])
+	elif k>=KEY_1 and k<=KEY_6 and menu=="main" and k-KEY_1<CMD.size():choose(CMD[k-KEY_1][0])
+func options()->Array:
+	match menu:
+		"main":return CMD.map(func(c):return c[0])
+		"skill":return known()
+		"item":return pack()
+		"foe":return alive(1)
+		"ally":return units.filter(func(u):return u.side==0 and (u.hp<=0)==(act.k=="item" and DB.ITEM[act.id][4].has("revive")))
+	return []
+func known()->Array:
+	var out=[]
+	for b in DB.BRANCH[now.who]:for n in b[1]:if g.rank(now.who,n)>0:out.append(n)
+	return out
+func pack()->Array:return DB.ITEM.keys().filter(func(id):return DB.ITEM[id][2]=="use" and int(g.S.bag.get(id,0))>0)
+func usable(x)->bool:
+	match menu:
+		"main":
+			if x=="bond":return g.S.bond>=1
+			if x=="flee":return not spec.has("boss")
+			if x=="item":return pack().size()>0
+		"skill":return DB.SKILL[now.who][x][3]<=now.mp
+	return true
+func back():
+	if menu in ["skill","item"]:menu="main"
+	elif menu in ["foe","ally"]:menu="main" if act.k=="hit" else act.k
+	cursor=0
+func choose(x):
+	if menu=="" or not usable(x):
+		g.sound("sfx_guard",-14)
+		return
+	g.sound("sfx_open",-8)
+	match menu:
+		"main":
+			cursor=0
+			if x=="hit":
+				act={"k":"hit"}
+				aim_foe()
+			elif x in ["skill","item"]:menu=x
+			else:chosen.emit({"k":x})
+		"skill":
+			act={"k":"skill","n":x}
+			match DB.SKILL[now.who][x][5]:
+				"one":aim_foe()
+				"ally":
+					menu="ally"
+					cursor=now.who
+				_:
+					act["to"]=alive(1)[0]
+					chosen.emit(act)
+		"item":
+			act={"k":"item","id":x}
+			var e=DB.ITEM[x][4]
+			if e.has("party") or e.has("delay"):
+				act["to"]=now
+				chosen.emit(act)
+			else:
+				menu="ally"
+				cursor=0
+				if options().is_empty():
+					number_at(Vector2(1030,360),"אף אחת לא צריכה את זה עכשיו",Color("#ffb08a"),24)
+					menu="item"
+		"foe","ally":
+			act["to"]=x
+			chosen.emit(act)
+func aim_foe():
+	if alive(1).size()==1:
+		act["to"]=alive(1)[0]
+		chosen.emit(act)
+		return
+	menu="foe"
+	cursor=0
+func _process(dt):
+	if stage==null:return
+	t+=dt
+	shake=move_toward(shake,0,dt*36)
+	call[1]=maxf(0,call[1]-dt*pace())
+	if ring.has("t"):ring.t+=dt
+	if over=="win":prize.t+=dt
+	for u in units:u.ghost=move_toward(u.ghost,u.hp/u.max,dt*.5)
+	for w in words:w.t+=dt*(1.0 if pace()<30 else 9.0)
+	words=words.filter(func(w):return w.t<1.15)
+	stage.scale=Vector2.ONE*zoom
+	stage.position=Vector2(720,405)-eye*zoom+Vector2(sin(t*83),cos(t*67))*shake
+	var lim=Vector2(744,418.5)*zoom-Vector2(720,405)
+	var c=(Vector2(720,405)*zoom+stage.position)-Vector2(720,405)
+	stage.position+=c.clamp(-lim,lim)-c
+func glass(p:Vector2)->Vector2:return p*zoom+stage.position
+# ------------------------------------------------------------------ the glass over the fight
+func paint(u):
+	if stage==null:return
+	var list=options() if menu!="" else []
+	var pick=list[clampi(cursor,0,list.size()-1)] if list.size()>0 else null
+	for v in alive(1):
+		var p=glass(v.node.position+Vector2(0,-v.tall-18))
+		var w=250.0 if v.boss else 132.0
+		if v.boss:p=Vector2(300,150)
+		if v.boss:w=440
+		if not v.boss:
+			var l=maxf(w,u.width(v.name,17))+26
+			u.card(Rect2(p.x-l*.5,p.y-33,l,46),Color(.04,.05,.17,.74),Color("#6d6488"),1,14)
+		u.say(v.name,p+Vector2(0,-19),26 if v.boss else 17,PALE)
+		u.bar(Rect2(p.x-w*.5,p.y-5,w,16 if v.boss else 10),v.hp/v.max,Color("#f0566c"),"",v.ghost)
+		if v.known:
+			u.draw_circle(p+Vector2(-w*.5-16,0),10,Color("#0a1136"))
+			u.draw_circle(p+Vector2(-w*.5-16,0),7,Color(DB.EL_TINT[v.weak]))
+		tricks(u,v,p+Vector2(w*.5,22),1)
+	for v in units:
+		var sel=menu in ["foe","ally"] and v in list
+		if not sel:continue
+		var p=glass(mid(v))
+		var on=u.hot("u%d"%units.find(v)) or is_same(pick,v) and u.over==null
+		u.pic("res://art/ui/fx_ring.png",u.square(glass(v.node.position+Vector2(0,-6)),10))
+		var c=glass(v.node.position+Vector2(0,-8))
+		u.draw_set_transform(c,0,Vector2(1,.36))
+		u.draw_arc(Vector2.ZERO,(86 if not v.get("boss",false) else 150)+4*sin(t*6),0,TAU,48,Color(1,.85,.4,1 if on else .5),7 if on else 4,true)
+		u.draw_set_transform(Vector2.ZERO)
+		if on:
+			var y=p.y-v.tall*.62+sin(t*6)*6
+			u.draw_colored_polygon(PackedVector2Array([Vector2(p.x-17,y-22),Vector2(p.x+17,y-22),Vector2(p.x,y+4)]),Color("#ffd65c"))
+		u.zone("u%d"%units.find(v),Rect2(p-Vector2(100,v.tall*.56),Vector2(200,v.tall*1.15)),func():choose(v))
+	if ring.has("t"):
+		var p=glass(ring.p)
+		var k=clampf(ring.t/ring.s,0,1)
+		var col=Color("#ffd65c") if ring.good else Color("#7fd0ff")
+		u.draw_arc(p,40,0,TAU,48,Color(0,0,.1,.6),11,true)
+		u.draw_arc(p,40,0,TAU,48,col,5,true)
+		var hit=ring.hit
+		u.draw_arc(p,40+(1-k)*120,0,TAU,56,Color(1,1,1,.95) if hit<0 else Color(GOLD,.9) if hit>0 else Color(1,.5,.5,.6),6,true)
+		if k>.6 and hit<0:u.draw_circle(p,34,Color(col,.35*(k-.6)/.4))
+		if int(g.S.fights)<4:u.say("ללחוץ כשהטבעות נפגשות" if ring.good else "ללחוץ כדי לחסום",p+Vector2(0,92),22,PALE)
+	for w in words:
+		var k=w.t/1.15
+		var pop=1.0+.5*maxf(0,1-w.t*7)
+		u.say(w.s,glass(w.p)+Vector2(0,-64*(1-pow(1-k,2.2))),int(w.z*pop),Color(w.c,minf(1,(1-k)*3)))
+	order(u)
+	cards(u)
+	if call[1]>0:
+		var a=minf(1,call[1]*3)*minf(1,(1.7-call[1])*8)
+		var w=u.width(call[0],32)+(170 if call[2]!="" else 120)
+		var r=Rect2(720-w*.5,92,w,70)
+		u.nine("pill",r,a)
+		if call[2]!="":u.pic(call[2],u.square(Vector2(r.end.x-58,r.get_center().y),56),Color(1,1,1,a))
+		u.say(call[0],r.get_center()-Vector2(26 if call[2]!="" else 0,0),32,Color(1,.93,.7,a))
+	if menu!="" and now!=null:commands(u,list,pick)
+	u.slot("auto",Rect2(22,20,58,58),"loot/b22.webp",Color("#ffd65c") if auto else Color("#6a7098"),func():
+		auto=not auto
+		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","האחיות יחליטו לבד. לחיצה נוספת מחזירה לך את השליטה."]})
+	u.slot("fast",Rect2(88,20,58,58),"loot/c17.webp",Color("#ffd65c") if fast else Color("#6a7098"),func():fast=not fast,{"sel":fast,"tip":["קצב מהיר","הקרב רץ מהר יותר."]})
+	if over=="win":spoils(u)
+func tricks(u,v,at:Vector2,side:int):
+	var x=at.x
+	if v.shield>0:
+		var s="מגן %d"%int(v.shield)
+		x=chip(u,s,Color("#6fb8ff"),Vector2(x,at.y),side)
+	for k in v.st:x=chip(u,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),Vector2(x,at.y),side)
+func chip(u,s:String,c:Color,at:Vector2,side:int)->float:
+	var w=u.width(s,13)+14
+	var r=Rect2(at.x-(w if side==1 else 0.0),at.y-9,w,18)
+	u.card(r,Color(c.darkened(.62),.92),c,1,9)
+	u.say(s,r.get_center(),13,Color.WHITE)
+	return at.x-(w+4)*side
+func order(u):
+	var q=line(8)
+	if now!=null and not q.is_empty() and not is_same(q[0],now):q.push_front(now)
+	var w=q.size()*54+26
+	u.card(Rect2(720-w*.5,14,w,62),Color(.04,.06,.2,.78),Color("#b8935a"),1,31)
+	for i in mini(8,q.size()):
+		var v=q[i]
+		var p=Vector2(720+w*.5-40-i*54,45)
+		var r=24.0 if i>0 else 27.0
+		if v.side==0:u.face(v.who,p,r-3,i==0)
+		else:
+			u.draw_circle(p,r,Color("#5a1f3c"))
+			var tex=v.node.tex
+			u.round_pic(tex,p,r-2,Rect2(.08,.06,.84,.84))
+			u.draw_arc(p,r-1,0,TAU,32,Color("#ff8f8f") if i>0 else Color("#ffe6a0"),3,true)
+func cards(u):
+	for i in 3:
+		var v=units[i]
+		var r=Rect2(1420-(i+1)*262,706,252,92)
+		var on=is_same(now,v)
+		u.card(r,Color(.05,.07,.22,.9),Color("#ffd65c") if on else Color("#7a6a52"),3 if on else 1,18,Color(1,.8,.4,.35) if on else Color(0,0,0,.4),12 if on else 5)
+		u.face(i,Vector2(r.end.x-44,r.get_center().y),34,on,v.hp<=0)
+		u.say(v.name,Vector2(r.end.x-88,r.position.y+18),18,GOLD if on else PALE,1)
+		u.say("דרגה %d"%int(g.S.party[i].lv),Vector2(r.position.x+14,r.position.y+18),14,SOFT,-1)
+		u.bar(Rect2(r.position.x+14,r.position.y+33,148,15),v.hp/v.max,Color("#f0566c"),"%d / %d"%[int(v.hp),int(v.max)],v.ghost)
+		u.bar(Rect2(r.position.x+14,r.position.y+56,148,12),v.mp/v.mmax,Color("#4d9cf0"),"%d / %d"%[int(v.mp),int(v.mmax)])
+		tricks(u,v,Vector2(r.position.x+162,r.position.y+82),1)
+	var b=Rect2(640,690,0,0)
+	var full=g.S.bond>=1
+	u.bar(Rect2(1170-12,682,250,11),g.S.bond,Color("#ff7fb8") if not full else Color(1,.75+.2*sin(t*8),.4))
+	u.say("קשר האחיות",Vector2(1148,687),16,Color("#ffb3d4") if not full else GOLD,1)
+func commands(u,list:Array,pick):
+	var who=now.who
+	var icons=["gear/%d_%d_5.webp"%[who,int(g.S.party[who].eq[5][0])],"skill/%d_0.webp"%who,"loot/b21.webp","loot/b30.webp","res://art/star.webp","loot/a14.webp"]
+	if menu=="main" or menu in ["foe","ally"]:
+		for i in CMD.size():
+			var c=CMD[i]
+			var ok=c[0]!="bond" or g.S.bond>=1
+			if c[0]=="flee" and spec.has("boss"):ok=false
+			if c[0]=="item" and pack().is_empty():ok=false
+			var r=Rect2(530-i*100,690,84,84)
+			var on=menu=="main" and cursor==i and u.over==null
+			u.slot("cmd%d"%i,r,icons[i],Color(DB.TINT[who]) if ok else Color("#555a78"),func():
+				menu="main"
+				choose(c[0]),{"sel":on or u.hot("cmd%d"%i) or menu!="main" and act.get("k","")==c[0],"a":1.0 if ok else .35})
+			u.say(c[1],Vector2(r.get_center().x,r.end.y+14),16,PALE if ok else SOFT)
+		var s="מה %s עושה?"%now.name if menu=="main" else "על מי?" if menu=="foe" else "למי?"
+		u.say(s,Vector2(572,668),21,GOLD,1)
+		if menu!="main":u.button("undo",Rect2(60,648,130,40),"חזרה",func():back(),{"size":17})
+		return
+	var r=Rect2(24,446,612,352)
+	u.window(r,"הכוחות של "+now.name if menu=="skill" else "התיק")
+	u.button("undo",Rect2(r.position.x+18,r.position.y+22,110,38),"חזרה",func():back(),{"size":16})
+	var show=pick
+	for i in mini(12,list.size()):
+		var x=list[i]
+		var c=Rect2(r.end.x-32-(i%6+1)*90,r.position.y+72+(i/6)*96,82,82)
+		var id="o%d"%i
+		if u.hot(id):show=x
+		if menu=="skill":
+			var ok=DB.SKILL[who][x][3]<=now.mp
+			u.slot(id,c,"",Color(DB.EL_TINT[DB.SKILL[who][x][8]]),func():choose(x),{"sel":cursor==i and u.over==null})
+			u.pic("skill/%d_%d.webp"%[who,x],c.grow(-2),Color.WHITE if ok else Color(.4,.42,.55))
+			u.card(Rect2(c.position.x+4,c.end.y-21,30,18),Color("#0d1c4e"),Color("#6fb8ff"),1,8)
+			u.say(str(DB.SKILL[who][x][3]),Vector2(c.position.x+19,c.end.y-12),14,Color("#bfe0ff"))
+		else:u.slot(id,c,DB.item_icon(x),DB.item_tint(x),func():choose(x),{"sel":cursor==i and u.over==null,"n":int(g.S.bag[x])})
+	if show!=null:
+		var a=DB.SKILL[who][show][0] if menu=="skill" else DB.ITEM[show][0]
+		var b=DB.SKILL[who][show][1] if menu=="skill" else DB.ITEM[show][1]
+		if menu=="skill":b+=" (%s)"%DB.EL_NAME[DB.SKILL[who][show][8]]
+		u.say(a,Vector2(r.end.x-36,r.end.y-72),21,GOLD,1)
+		u.say(b,Vector2(r.end.x-36,r.end.y-42),17,PALE,1,540)
+func spoils(u):
+	var e=1-pow(1-clampf(prize.t*3,0,1),3)
+	u.draw_rect(Rect2(0,0,1440,810),Color(.02,.02,.1,.5*e))
+	var r=Rect2(60,130+30*(1-e),640,540)
+	u.window(r,"ניצחון!",e)
+	if e<.9:return
+	for i in 3:
+		var h=g.S.party[i]
+		var y=r.position.y+84+i*84
+		u.face(i,Vector2(r.end.x-74,y),32,prize.ups[i]>0)
+		u.say(DB.SIS[i],Vector2(r.end.x-122,y-14),21,PALE,1)
+		if prize.ups[i]>0:u.say("עלתה לדרגה %d! נקודת כוח חדשה"%int(h.lv),Vector2(r.position.x+40,y-14),18,Color("#ffd65c"),-1)
+		else:u.say("דרגה %d"%int(h.lv),Vector2(r.position.x+40,y-14),17,SOFT,-1)
+		u.bar(Rect2(r.position.x+40,y+6,480,12),float(h.xp)/DB.xp_need(int(h.lv))*clampf(prize.t*1.2,0,1),Color("#ffd65c"))
+	u.divider(Vector2(r.get_center().x,r.position.y+318),480)
+	u.say("+%d ניסיון"%prize.xp,Vector2(r.end.x-60,r.position.y+350),23,Color("#b9f0d8"),1)
+	u.coins(Vector2(r.position.x+190,r.position.y+350),int(prize.gold*clampf(prize.t*1.4,0,1)),26)
+	var x=r.end.x-90
+	for q in prize.gear:
+		u.slot("",u.square(Vector2(x,r.position.y+428),78),DB.gear_icon(q[0],q[2],q[1]),Color(DB.RARITY[DB.tier_of(q[1])]))
+		x-=92
+	for k in prize.loot:
+		u.slot("",u.square(Vector2(x,r.position.y+428),78),DB.item_icon(k),DB.item_tint(k),Callable(),{"n":prize.loot[k]})
+		x-=92
+	if prize.loot.is_empty() and prize.gear.is_empty():u.say("הפעם בלי שלל, אבל עם חיוך",Vector2(r.get_center().x,r.position.y+428),20,SOFT)
+	u.say("לחצו להמשך",Vector2(r.get_center().x,r.end.y-28),19,Color(SOFT,.6+.4*sin(t*4)))
