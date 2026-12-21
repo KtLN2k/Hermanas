@@ -1,6 +1,7 @@
 extends RefCounted
 ## Every window of the game. Each one is painted from the state, so nothing can go stale.
 const K=preload("res://src/realm/kit.gd")
+const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
 const GOLD=Color("#f3cf7e")
@@ -15,6 +16,8 @@ var page=0
 var tab=0
 var pick=-1
 var who=0
+const FOUND_GEAR=Rect2(548,552,344,64)
+var found_at=-1
 var slot_pick=5
 var scroll=0
 var scroll_max=0
@@ -24,8 +27,18 @@ var since=0.0
 var flash=0.0
 var drag=Callable()
 var question=[]
+var safe_choice=0
 var under=""
+var saved_slots=[]
+func load_slots():
+	saved_slots=[g.slot_info(0),g.slot_info(1),g.slot_info(2)]
 func open(n:String,a:=""):
+	found_at=-1
+	g.release_stick()
+	g.ui.clear_focus()
+	scroll_max=0
+	if n=="slots":load_slots()
+	if g.mode=="field":g.world.halt()
 	name=n
 	arg=a
 	tab=0
@@ -38,18 +51,24 @@ func open(n:String,a:=""):
 	g.sound("sfx_open",-8)
 	if n=="shop" and a=="smith":tab=0
 func close():
+	g.ui.clear_focus()
+	g.drag_id=-1
 	if name!="":g.sound("sfx_open",-14)
 	if name=="finale":g.toast("כל האזורים פתוחים. אפשר להמשיך לטייל, לאסוף ולהשתכלל.")
 	name=""
 	question=[]
 	drag=Callable()
 	g.S.fresh=[]
-func ask(q:String,answers:Array):
+func ask(q:String,answers:Array,initial:=0):
+	safe_choice=initial
+	g.release_stick()
+	g.ui.clear_focus()
 	question=[q,answers]
 	name="ask"
 	since=g.ui.t
 func roll(d:int):scroll=clampi(scroll+d,0,scroll_max)
 func go(t:int):
+	scroll_max=0
 	tab=t
 	pick=-1
 	scroll=0
@@ -72,18 +91,22 @@ func title(u):
 		var h=w*logo.get_height()/logo.get_width()
 		u.draw_texture_rect(logo,Rect2(720-w*.5,176-h*.5+sin(t*.9)*4,w,h),false,Color(1,1,1,e))
 	if page==0:
-		var a=clampf((t-1.6)/.8,0,1)*(.6+.4*sin(t*2.6-1.2))
-		u.say("לחצו כדי להתחיל",Vector2(720,748),32,Color(1,.94,.75,a))
-		u.divider(Vector2(720,782),360,a*.8)
+		var a=clampf((t-.8)/.7,0,1)*(.86+.14*sin(t*2.6-1.2))
+		u.say("געו במסך כדי להתחיל" if g.touch_mode else "לחצו על רווח או געו במסך כדי להתחיל",Vector2(720,748),29,Color(1,.94,.75,a))
+		u.divider(Vector2(720,782),420,a*.8)
 	elif name=="":
-		var has=FileAccess.file_exists(g.save_path)
-		var any=has or [0,1,2].any(func(i):return not g.slot_info(i).is_empty())
-		var rows=([["המשך המסע",func():g.start(true),"loot/b19.webp"]] if has else [])+[["מסע חדש",func():open("slots","new"),"loot/b18.webp"]]+([["מסעות שמורים",func():open("slots","load"),"loot/c20.webp"]] if any else [])+[["הגדרות",func():open("menu"),"res://art/ui/gear.png"]]
-		var bw=280.0 if rows.size()>3 else 300.0
-		for i in rows.size():u.button("t%d"%i,Rect2(720+rows.size()*(bw+20)*.5-(i+1)*(bw+20)+10,728,bw,60),rows[i][0],rows[i][1],{"icon":rows[i][2],"size":24})
-func new_game(has:bool):
-	if has:ask("להתחיל מסע חדש? המסע השמור יוחלף.",[["להתחיל מחדש",func():g.start(false)],["להישאר",Callable()]])
-	else:g.start(false)
+		var active=saved_slots[int(g.conf.slot)]
+		var rows=[]
+		if not active.is_empty():rows.append(["המשך המסע",func():g.start(true),"loot/b19.webp"])
+		rows.append(["מסע חדש",func():open("slots","new"),"loot/b18.webp"])
+		if saved_slots.any(func(d):return not d.is_empty()):rows.append(["מסעות שמורים",func():open("slots","load"),"loot/c20.webp"])
+		rows.append(["איך משחקים",func():open("controls"),"loot/b21.webp"])
+		rows.append(["הגדרות",func():open("menu"),"res://art/ui/gear.png"])
+		var bw=minf(292,1320.0/rows.size()-16)
+		for i in rows.size():
+			var x=720+(rows.size()*.5-i-1)*(bw+16)+8
+			u.button("t%d"%i,Rect2(x,708,bw,70),rows[i][0],rows[i][1],{"icon":rows[i][2],"size":24,"sel":i==0 and not u.keyboard})
+		if not g.touch_mode:u.say("חצים לבחירה   ·   Enter לאישור   ·   F1 לעזרה",Vector2(720,795),16,SOFT)
 # ================================================================== the field
 func at_screen(p:Vector2)->Vector2:return g.get_viewport().get_canvas_transform()*p
 func hud(u):
@@ -117,26 +140,45 @@ func hud(u):
 	way(u)
 	var b=[["menu","res://art/ui/gear.png","תפריט","Esc"],["journal","loot/c20.webp","יומן","J"],["map","loot/b18.webp","מפה","M"],["tree","skill/%d_%d.webp"%[int(g.S.lead),[11,11,11][int(g.S.lead)]],"עץ כוחות","K"],["hero","gear/%d_%d_1.webp"%[int(g.S.lead),int(g.S.party[g.S.lead].eq[1][0])],"ציוד","C"],["bag","loot/b21.webp","תיק","I"]]
 	for i in b.size():
-		var r=Rect2(26+i*76,726,66,66)
+		var r=Rect2(412+i*101,696,86,86) if g.touch_mode else Rect2(26+i*76,726,66,66)
 		var q=b[i]
 		u.slot("m"+q[0],r,q[1],GOLD,func():open(q[0]),{"tip":[q[2],"קיצור במקלדת: "+q[3]]})
 		if q[0]=="tree" and g.S.party.any(func(h):return int(h.pts)>0):badge(u,r)
 		if q[0]=="bag" and g.S.fresh.size()>0:badge(u,r)
-	if not w.m.safe and w.m.biome!="room":
+	if g.touch_mode:
+		touch_pad(u,w)
+	elif not w.m.safe and w.m.biome!="room":
 		u.slot("swing",Rect2(1334,714,80,80),"gear/%d_%d_5.webp"%[int(g.S.lead),int(g.S.party[g.S.lead].eq[5][0])],Color("#ff9f7a"),func():w.swing(),{"tip":["תקיפה בשדה","מקש X. מי שפוגעת קודם, פותחת את הקרב."]})
 	if w.near and w.strike<0:
 		var s=w.near.text
 		var l=u.width(s,24)+150
-		var r=Rect2(720-l*.5,694,l,56)
+		var r=Rect2(720-l*.5,603 if g.touch_mode else 694,l,74 if g.touch_mode else 56)
 		u.button("near",r,s,func():w.touch(w.near) if w.near else null,{"size":24,"sel":true})
-		u.say("רווח",Vector2(720,762),15,SOFT)
+		if not g.touch_mode:u.say("רווח",Vector2(720,762),15,SOFT)
 	if g.banner[1]>0:
 		var a=minf(1,g.banner[1]*1.5)*minf(1,(3.2-g.banner[1])*2.5)
 		u.say(g.banner[0],Vector2(720,132),50,Color(1,.92,.7,a))
 		u.divider(Vector2(720,178),430,a)
 	if flash>0:
-		flash=maxf(0,flash-.035)
+		flash=0.0 if g.conf.reduce else maxf(0,flash-.035)
 		u.draw_rect(Rect2(0,0,1440,810),Color(1,1,1,flash*.7))
+func touch_pad(u,w):
+	var center=g.stick_from if g.stick_id>=0 else Vector2(174,640)
+	var thumb=center+g.stick*74.0
+	var color=Color("#a3e6ff") if g.stick.length()>.58 else GOLD
+	u.draw_circle(center,102,Color(.035,.05,.16,.54))
+	u.draw_arc(center,100,0,TAU,64,Color(color,.82),3,true)
+	for i in 8:
+		var v=Vector2.from_angle(i*PI*.25)
+		u.draw_line(center+v*77,center+v*90,Color(color,.84),4,true)
+	u.draw_circle(thumb,44,Color(.14,.23,.49,.95))
+	u.draw_arc(thumb,44,0,TAU,48,color,4,true)
+	u.star(thumb,21,color)
+	u.button("jump",Rect2(1180,682,211,88),"קפיצה",func():w.jump(),{"size":27,"snd":""})
+	if not w.m.safe:
+		var i=int(g.S.lead)
+		u.button("swing",Rect2(1110,560,245,96),"פעולה",func():w.swing(),{"icon":DB.gear_icon(i,5,int(g.S.party[i].eq[5][0])),"size":26,"snd":""})
+
 func badge(u,r:Rect2):
 	u.draw_circle(Vector2(r.end.x-6,r.position.y+6),9,Color("#ff5f7d"))
 	u.draw_arc(Vector2(r.end.x-6,r.position.y+6),9,0,TAU,20,Color.WHITE,2,true)
@@ -186,10 +228,18 @@ func minimap(u):
 	for s in w.spots:
 		match s.kind:
 			"exit","door","lair":dot.call(s.p,4,Color("#ffffff"))
+			"chime","return":dot.call(s.p,5.2,Chimes.SEA)
 			"portal":dot.call(s.p,4.5,Color("#c58bff"))
 			"shrine":dot.call(s.p,4.5,Color("#6fd0ff"))
 			"npc":dot.call(s.p,3.6,Color("#ffd65c") if g.marker(s.i) in ["!","?"] else Color("#8fe07a"))
 			"chest":if w.reveal>0 or s.p.distance_to(w.here())<520:dot.call(s.p,3.8,Color("#ffb54a"))
+	if w.lanterns and w.lanterns.active:
+		for i in w.lanterns.positions.size():
+			if str(i) not in g.S.lights:
+				var v=w.lanterns.positions[i]-mid
+				dot.call(mid+v.limit_length(span*.44),5.4,Color("#fff590"))
+		u.card(Rect2(22,309,182,38),Color(.04,.06,.2,.82),GOLD,1,18)
+		u.say("גחליליות   %d / 5"%g.S.lights.size(),Vector2(113,328),19,GOLD)
 	for f in w.foes:if f.position.distance_to(w.here())<620:dot.call(f.position,3,Color("#ff6a6a"))
 	if w.boss and not w.flag("boss"):dot.call(w.boss.position,6,Color("#ff4fa0"))
 	var a=Vector2.from_angle(PI*.5-w.lead().dir*PI*.25) if w.dolls.size()>0 else Vector2.DOWN
@@ -198,6 +248,10 @@ func minimap(u):
 	u.zone("mini",u.square(c,rad*2),func():open("map"))
 	u.card(Rect2(26,220,172,36),Color(.04,.06,.2,.78),Color("#b8935a"),1,18)
 	u.coins(Vector2(184,238),int(g.S.coins),21)
+	var weather=g.sky.status()
+	if weather!="":
+		u.card(Rect2(22,264,182,38),Color(.04,.06,.2,.77),Color("#819fc7"),1,18)
+		u.say(weather,Vector2(113,283),19,PALE,0,158)
 ## The way: a small golden arrow at the leader's feet that points where the story goes next —
 ## to a friend waiting for what was asked, to a lost cat, or on to the next star seal.
 var links={}
@@ -215,6 +269,10 @@ func learn_ways():
 		for n in m.npcs:homes[int(n[0])]=[id,Vector2(n[1],n[2])]
 func way_goal()->Array:
 	learn_ways()
+	if g.S.map=="bedroom" and int(g.S.seals)>=9:return ["bedroom",Vector2(760,720)]
+	if g.S.track_song and Chimes.ready(g):
+		var chime=Chimes.target(g.world)
+		if not chime.is_empty():return chime
 	for k in g.S.quests:
 		if int(g.S.quests[k])>=0 and g.quest_ready(k) and homes.has(int(DB.QUEST[k][0])):return homes[int(DB.QUEST[k][0])]
 	if int(g.S.quests.get("cat",-1))==0:
@@ -222,7 +280,13 @@ func way_goal()->Array:
 	var s=int(g.S.seals)
 	if s>=9:return ["bedroom",null] if g.S.flags.get("end",0)==0 else []
 	var r=DB.REGION[s]
-	if g.S.map=="lair_"+r:return [g.S.map,g.world.boss.position] if g.world.boss and not g.world.flag("boss") else []
+	if g.S.map=="lair_"+r:
+		if not g.world.flag("gate"):
+			var nearest=null
+			for q in g.world.spots:
+				if q.kind=="lever" and (nearest==null or q.p.distance_to(g.world.here())<nearest.distance_to(g.world.here())):nearest=q.p
+			if nearest!=null:return [g.S.map,nearest]
+		return [g.S.map,g.world.boss.position] if g.world.boss and not g.world.flag("boss") else []
 	return ["lair_"+r,null]
 func way_step(from:String,to:String):
 	if not links.has(from):return null
@@ -240,6 +304,22 @@ func way_step(from:String,to:String):
 				seen[l[0]]=true
 				q.append([l[0],c[1]])
 	return null
+var route_map=null
+var route_target=Vector2.ZERO
+var route_start=Vector2.ZERO
+var route_points=[]
+var route_tick=-1.0
+func direction_point(w,p:Vector2,t:float)->Vector2:
+	var here=w.here()
+	if route_map!=w.grid or p.distance_to(route_target)>40 or (t>route_tick and route_start.distance_to(here)>45):
+		route_map=w.grid
+		route_target=p
+		route_start=here
+		route_tick=t+.24
+		route_points=w.route(here,p)
+	while not route_points.is_empty() and route_points[0].distance_to(here)<42:route_points.pop_front()
+	if not route_points.is_empty():return route_points[0]
+	return p
 func way(u):
 	var w=g.world
 	if w.dolls.is_empty():return
@@ -248,8 +328,11 @@ func way(u):
 	var p=aim[1] if aim[0]==g.S.map else way_step(g.S.map,aim[0])
 	if p==null:return
 	var me=w.here()
-	if me.distance_to(p)<190:return
-	var a=(p-me).angle()
+	if me.distance_to(p)<(74 if g.S.track_song or w.id=="bedroom" or w.id.begins_with("lair_") else 150):return
+	var marker=direction_point(w,p,u.t)
+	var a=(marker-me).angle()
+	var tracking=g.S.track_song and Chimes.ready(g)
+	var hue=Chimes.SEA if tracking else Color("#ffdb6b")
 	var c=at_screen(me+Vector2(0,-6))
 	var calm=clampf(w.still-.6,0,1)
 	var al=.55+.45*calm
@@ -257,19 +340,28 @@ func way(u):
 	var side=Vector2.from_angle(a+PI*.5)
 	var o=c+f*(64.0+5*sin(u.t*3.0))
 	var k=1.35
-	u.draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),Rect2(o-Vector2(40,40),Vector2(80,80)),false,Color(1,.8,.4,al*.55))
+	u.draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),Rect2(o-Vector2(40,40),Vector2(80,80)),false,Color(hue,al*.55))
 	var outer=PackedVector2Array([o+f*30*k,o+side*20*k-f*6*k,o-f*1*k,o-side*20*k-f*6*k])
 	u.draw_colored_polygon(outer,Color(.22,.08,.1,al*.9))
 	var inner=PackedVector2Array([o+f*25*k,o+side*15*k-f*3*k,o+f*3*k,o-side*15*k-f*3*k])
-	u.draw_colored_polygon(inner,Color(1,.86,.42,al))
+	u.draw_colored_polygon(inner,Color(hue,al))
 	u.draw_polyline(PackedVector2Array([o+side*15*k-f*3*k,o+f*25*k]),Color(1,.97,.8,al*.8),2.0,true)
+func objective()->String:
+	if g.S.map=="bedroom" and int(g.S.seals)>=9:return "גשו לאור שבקצה השטיח כדי לחזור לכפר"
+	if g.S.track_song and Chimes.ready(g):return Chimes.hint(g)
+	if g.S.map.begins_with("lair_") and not g.world.flag("gate") and g.world.spots.any(func(s):return s.kind=="lever"):
+		return "משכו בשתי הידיות כדי לפתוח את שער המאורה"
+	return DB.GOAL[mini(9,int(g.S.seals))]
+
 func goal(u):
 	var r=Rect2(214,30,330,92)
 	u.card(r,Color(.04,.06,.2,.7),Color("#6d6488"),1,14)
-	u.say("המסע הגדול",Vector2(r.end.x-16,r.position.y+18),17,GOLD,1)
+	u.say("פעמון הבוקר" if g.S.track_song and Chimes.ready(g) else "המסע הגדול",Vector2(r.end.x-16,r.position.y+18),17,GOLD,1)
 	u.stars(Vector2(r.position.x+152,r.position.y+18),int(g.S.seals),11)
-	u.lines(DB.GOAL[mini(9,int(g.S.seals))],Vector2(r.end.x-16,r.position.y+44),16,300,PALE,1,1.4,2)
-	u.zone("goal",r,func():open("journal"))
+	u.lines(objective(),Vector2(r.end.x-16,r.position.y+44),16,300,PALE,1,1.4,2)
+	u.zone("goal",r,func():
+		open("journal")
+		if g.S.track_song:go(3))
 	var y=r.end.y+8
 	var n=0
 	for k in g.S.quests:
@@ -320,21 +412,14 @@ func talking(u):
 		y+=42
 	if shown.length()>=row[1].length():u.star(Vector2(r.position.x+64,r.end.y-38+sin(u.t*5)*4),12,GOLD)
 	u.zone("talk",Rect2(0,0,1440,810),func():g.next_line(),"")
-## The large painted figure when the outfit is complete, the layered one when pieces are mixed.
+## Use the exact equipment and pose renderer from the world, even with mixed sets.
 func hd(u,i:int,foot:Vector2,s:float,dir:=0,tint:=Color.WHITE):
-	var eq=g.looks(i)
-	var full=eq.all(func(v):return v==eq[0])
-	var br=1+sin(u.t*2.1+i)*.006
-	if full:
-		var tex=K.pic("hd/%d_%d.webp"%[i,eq[0]])
-		u.draw_texture_rect_region(tex,Rect2(foot.x-176*s,foot.y-372*s*br,352*s,416*s*br),Rect2((dir%4)*352,(dir/4)*416,352,416),tint)
-	else:
-		var tex=K.pic("hd/%d_%d.webp"%[i,eq[1]])
-		u.draw_texture_rect_region(tex,Rect2(foot.x-176*s,foot.y-372*s*br,352*s,416*s*br),Rect2((dir%4)*352,(dir/4)*416,352,416),tint)
+	u.model(i,foot,s*2.05,dir,tint)
 # ================================================================== small notes
 func notes(u):
-	var y=170.0 if g.mode=="field" else 120.0
-	for q in g.toasts:
+	var compact=name in ["hero","sisters","tree","shop","ask","bag"]
+	var y=754.0 if compact else 170.0 if g.mode=="field" else 120.0
+	for q in (g.toasts.slice(-1) if compact else g.toasts):
 		var a=minf(1,q[1]*2)*minf(1,(3.4-q[1])*5)
 		var w=u.width(q[0],21)+(96 if q[2]!="" else 60)
 		w=minf(w,980)
@@ -370,7 +455,11 @@ func found(u):
 		u.slot("",u.square(Vector2(x,362),s),q[0],q[2],Callable(),{"n":int(q[3])})
 		var rows=u.rows_of(q[1],18,140)
 		for k in rows.size():u.say(rows[k],Vector2(x,442+k*24),18,Color(PALE,d))
-	u.say("לחצו להמשך",Vector2(720,574),19,Color(SOFT,.6+.4*sin(u.t*4)))
+	if p.size()>4:
+		var owner=int(g.S.gear[p[4]][0])
+		u.button("inspect_drop",FOUND_GEAR,"להשוות עם הציוד של "+DB.SIS[owner],func():g.inspect_found(),{"size":21,"sel":true})
+		u.say("לחיצה בחוץ להמשך" if g.touch_mode else "C להשוואה  ·  Enter להמשך",Vector2(720,650),18,PALE)
+	else:u.say("לחצו להמשך",Vector2(720,574),19,Color(SOFT,.6+.4*sin(u.t*4)))
 	u.zone("pop",Rect2(0,0,1440,810),func():g.close_popup(),"")
 # ================================================================== windows
 func paint(u):
@@ -383,6 +472,7 @@ func paint(u):
 		"ask":asking(u)
 		"bag":bag(u)
 		"hero":hero(u)
+		"sisters":sisters(u)
 		"tree":tree(u)
 		"map":atlas(u,false)
 		"travel":atlas(u,true)
@@ -392,6 +482,7 @@ func paint(u):
 		"hall":hall(u)
 		"words":words(u)
 		"menu":menu(u)
+		"controls":controls(u)
 		"slots":slots(u)
 		"finale":finale(u)
 	if not name in ["ask","finale",""]:cross(u)
@@ -490,7 +581,12 @@ func compare(u,r:Rect2,q)->float:
 		if absf(d)>.0001:u.say(("▲ " if d>0 else "▼ ")+("%.1f%%"%absf(d*100) if pc else str(int(absf(d)))),Vector2(r.position.x,y),18,GOOD if d>0 else BAD,-1)
 		else:u.say("שווה",Vector2(r.position.x,y),16,SOFT,-1)
 		y+=28
-	u.say("לעומת: %s%s"%[DB.SET_NAME[int(e[0])]," +%d"%int(e[1]) if int(e[1])>0 else ""],Vector2(r.get_center().x,y),16,SOFT)
+	u.say("לעומת %s%s"%[DB.SET_NAME[int(e[0])]," +%d"%int(e[1]) if int(e[1])>0 else ""],Vector2(r.get_center().x,y),16,SOFT)
+	var before=g.stats(q.who)
+	var after=g.stats(q.who,q)
+	if before.set!=after.set:
+		y+=26
+		u.say("בונוס סט מ־%d%% ל־%d%%"%[before.set*5,after.set*5],Vector2(r.get_center().x,y),17,GOOD if after.set>before.set else BAD)
 	return y+24
 # ------------------------------------------------------------------ bag
 func bag(u):
@@ -527,6 +623,43 @@ func bag(u):
 	elif kind in ["use","field"] and not DB.ITEM[q.id][4].has("delay"):u.button("use",Rect2(r.position.x+62,r.end.y-112,260,60),"להשתמש",func():g.use_item(q.id,0),{"size":23,"snd":""})
 	elif kind=="use":u.say("שימושי בתוך קרב",Vector2(r.get_center().x,r.end.y-84),18,SOFT)
 # ------------------------------------------------------------------ equipment
+## A full party view. Who is selected here and who leads on the map are distinct
+## until the player confirms, so browsing cannot accidentally switch the party.
+func sisters(u):
+	var box=Rect2(0,0,1440,810)
+	u.pic("arena/lanterns.webp",box)
+	u.draw_rect(box,Color(.04,.05,.18,.29))
+	for j in 32:
+		var a=1.0-j/32.0
+		u.draw_rect(Rect2(0,j*7,1440,7),Color(.02,.035,.12,.84*a*a))
+		u.draw_rect(Rect2(0,800-j*10,1440,10),Color(.015,.024,.115,.99*minf(1,a*1.68)))
+	u.say("שלוש האחיות",Vector2(720,60),44,GOLD)
+	u.divider(Vector2(720,109),470)
+	for i in 3:
+		var x=[720,1110,330][i]
+		var selected=who==i
+		var c=Color(DB.TINT[i])
+		var h=g.S.party[i]
+		var pos=Vector2(x,546)
+		var hit=Rect2(x-168,132,336,520)
+		var id="sister%d"%i
+		u.zone(id,hit,func():who=i)
+		var a=.5 if selected or u.hot(id) else .22
+		u.draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),u.square(pos-Vector2(0,165),640),false,Color(c,a))
+		u.draw_texture_rect(K.pic("res://art/ui/fx_rune.png"),Rect2(x-172,498,344,96),false,Color(c,a+.25))
+		u.model(i,pos,2.48,[0,7,1][i],Color.WHITE)
+		u.say(DB.SIS[i],Vector2(x,591),33,GOLD if selected else PALE)
+		u.say("%s  ·  דרגה %d"%[DB.JOB[i],int(h.lv)],Vector2(x,628),21,c)
+		if selected:u.divider(Vector2(x,657),260)
+	u.button("inspect",Rect2(894,688,255,68),"ציוד",func():inspect("hero"),{"size":24})
+	u.button("lead",Rect2(569,682,302,80),"לצאת עם "+DB.SIS[who],func():
+		close()
+		g.swap(who),{"size":25,"sel":true})
+	u.button("powers",Rect2(291,688,255,68),"עץ הכוחות",func():inspect("tree"),{"size":24})
+func inspect(screen:String):
+	var chosen=who
+	open(screen)
+	who=chosen
 func hero(u):
 	u.window(Rect2(60,60,1320,700),"הציוד של "+DB.SIS[who])
 	faces(u,1318,124)
@@ -535,9 +668,14 @@ func hero(u):
 	var c=Vector2(905,600)
 	u.draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),Rect2(c.x-250,c.y-440,500,500),false,Color(Color(DB.TINT[who]),.34))
 	u.draw_texture_rect(K.pic("res://art/ui/fx_rune.png"),Rect2(c.x-170,c.y-52,340,104),false,Color(Color(DB.TINT[who]),.5))
-	hd(u,who,c,1.12,spin)
+	for j in 8:
+		var at=c+Vector2(sin(j*PI*.25)*126,cos(j*PI*.25)*36)
+		u.draw_circle(at,4 if j==spin else 2.4,GOLD if j==spin else SOFT)
+	hd(u,who,c,[1.13,1.18,1.28][who],spin)
 	u.zone("spin",Rect2(c.x-110,c.y-380,220,400),func():spin=(spin+1)%8)
-	u.say("לחצו עליה כדי לסובב",Vector2(c.x,c.y+62),15,SOFT)
+	u.button("spin_back",Rect2(c.x-146,636,52,46),"‹",func():spin=posmod(spin-1,8),{"size":30})
+	u.button("spin_next",Rect2(c.x+94,636,52,46),"›",func():spin=posmod(spin+1,8),{"size":30})
+	u.say("סיבוב הדמות",Vector2(c.x,659),17,SOFT)
 	u.say("%s, דרגה %d"%[DB.JOB[who],int(h.lv)],Vector2(c.x,118),22,Color(DB.TINT[who]))
 	u.bar(Rect2(c.x-130,142,260,10),float(h.xp)/DB.xp_need(int(h.lv)),Color("#ffd65c"))
 	var at=[[1098,214],[1098,320],[1098,426],[712,426],[712,532],[712,320]]
@@ -555,8 +693,9 @@ func hero(u):
 			slot_pick=10+k
 			scroll=0,{"sel":slot_pick==10+k,"tip":[DB.ITEM[id][0],DB.ITEM[id][1]] if id!="" else [DB.KIND_NAME[a],"המקום פנוי"]})
 		if id=="":u.say(DB.KIND_NAME[a],r.get_center(),17,Color("#8d97c8"))
-	var names_=["אין מערכת","ארבעה פריטים תואמים: +5% לכל התכונות","מערכת שלמה: +10% לכל התכונות"]
-	u.say(names_[int(s.set)],Vector2(c.x,c.y+92),18,GOLD if s.set>0 else SOFT)
+	var names_=["בונוס סט מתחיל בארבעה חלקים","ארבעה חלקים תואמים  ·  בונוס 5%","סט מלא  ·  בונוס 10%"]
+	u.say(names_[int(s.set)],Vector2(c.x,c.y+103),18,GOLD if s.set>0 else SOFT)
+	u.say("ניסיון  %d / %d"%[int(h.xp),DB.xp_need(int(h.lv))] if int(h.lv)<40 else "דרגה מרבית",Vector2(c.x,171),16,SOFT)
 	var r=Rect2(96,106,500,250)
 	u.card(r,Color(.04,.06,.2,.85),Color("#6d6488"),1,16)
 	var i=0
@@ -572,35 +711,42 @@ func hero(u):
 	var list=[]
 	if slot_pick<10:
 		u.say("להחליף %s"%(DB.WEAPON[who] if slot_pick==5 else DB.SLOT_NAME[slot_pick]),Vector2(b.end.x-22,b.position.y+26),20,GOLD,1)
-		for q in goods(3):if q.k=="gear" and q.who==who and q.slot==slot_pick:list.append(q)
+		for q in goods(3):
+			if q.k!="gear" or q.who!=who or q.slot!=slot_pick:continue
+			if q.at==found_at:list.push_front(q)
+			else:list.append(q)
 	else:
 		var a=DB.ACC[slot_pick-10]
 		u.say("להחליף "+DB.KIND_NAME[a],Vector2(b.end.x-22,b.position.y+26),20,GOLD,1)
 		for q in goods(3):if q.k=="item" and DB.ITEM[q.id][2]==a:list.append(q)
 		if h.acc[a]!="":u.button("off",Rect2(b.position.x+16,b.position.y+8,130,40),"להסיר",func():g.unwear_acc(who,a),{"size":17,"snd":""})
-	if list.is_empty():u.say("אין בתיק משהו אחר למקום הזה.",b.get_center(),19,SOFT)
+	if list.is_empty():u.lines("נשק חדש אפשר לקנות אצל הנפח. אפשר גם לחזק אצלו את הנשק הזה." if slot_pick==5 else "חפשו ציוד בתיבות, בשוק ובשלל הקרבות." if slot_pick<10 else "חפשו אביזרים אצל הסוחרים.",b.get_center()-Vector2(0,14),20,392,SOFT,0)
 	var seen=4
 	scroller(u,Rect2(b.position.x+10,b.position.y+54,10,290),list.size(),seen)
 	for k in mini(seen,list.size()):
 		var q=list[k+scroll]
 		var r2=Rect2(b.position.x+28,b.position.y+54+k*74,456,68)
-		var hh=u.hot("w%d"%k)
+		var hh=u.hot("w%d"%k) or (q.k=="gear" and q.at==found_at)
 		u.card(r2,Color("#1d2a63") if hh else Color("#101a45"),q.tint if hh else Color("#48507c"),2,12)
 		u.slot("",Rect2(r2.end.x-64,r2.position.y+5,58,58),q.icon,q.tint,Callable(),{"up":q.get("up",0)})
 		u.say(q.name,Vector2(r2.end.x-76,r2.position.y+20),19,q.tint,1,200)
 		if q.k=="gear":
+			var trial=g.stats(who,q)
 			var new=DB.gear_stats(q.slot,q.set,q.up)
-			var old=DB.gear_stats(q.slot,int(h.eq[q.slot][0]),int(h.eq[q.slot][1]))
+			if trial.set!=s.set:
+				u.say("סט %d%%"%(trial.set*5),Vector2(r2.position.x+108,r2.position.y+20),14,GOOD if trial.set>s.set else BAD)
 			var x=r2.end.x-76
 			for z in new:
-				var d=new[z]-old[z]
+				var d=trial[z]-s[z]
 				var str_=DB.STAT_NAME[z]+" "+("+" if d>=0 else "−")+("%.1f%%"%absf(d*100) if z=="crit" else str(int(absf(d))))
 				u.say(str_,Vector2(x,r2.position.y+47),15,GOOD if d>0 else BAD if d<0 else SOFT,1)
 				x-=u.width(str_,15)+14
 		else:u.say(q.sub,Vector2(r2.end.x-76,r2.position.y+47),16,GOOD,1)
 		u.say("ללבוש",Vector2(r2.position.x+44,r2.get_center().y),17,GOLD if hh else SOFT)
 		u.zone("w%d"%k,r2,func():
-			if q.k=="gear":g.wear(who,q.at)
+			if q.k=="gear":
+				found_at=-1
+				g.wear(who,q.at)
 			else:g.wear_acc(who,q.id),"")
 # ------------------------------------------------------------------ the tree of powers
 func tree(u):
@@ -662,11 +808,30 @@ func atlas(u,travel:bool):
 	u.pic("arena/atlas.webp",Rect2(o,Vector2(1240,700)*.955))
 	var now=g.S.map.trim_prefix("lair_")
 	if not DB.PIN.has(now):now="village"
+	learn_ways()
+	var painted=[]
+	for k in DB.PIN:
+		for link in links[k]:
+			var neighbor=link[0]
+			if neighbor not in DB.PIN or neighbor in painted or not k in g.S.portals:continue
+			var start=o+Vector2(DB.PIN[k][0],DB.PIN[k][1]+26)*.955
+			var end=o+Vector2(DB.PIN[neighbor][0],DB.PIN[neighbor][1]+26)*.955
+			var passable=link[2]<=int(g.S.seals)
+			var color=Color("#ffe6a1") if passable else Color("#9692ae")
+			u.draw_dashed_line(start,end,Color("#282543"),7,10,true,true)
+			u.draw_dashed_line(start,end,color,3,10,true,true)
+			if not passable:
+				var middle=start.lerp(end,.52)
+				u.draw_circle(middle,17,Color("#282543"))
+				u.say(str(link[2]),middle,18,GOLD)
+		painted.append(k)
 	for k in DB.PIN:
 		var p=o+Vector2(DB.PIN[k][0],DB.PIN[k][1]+26)*.955
 		var seen=k in g.S.portals
 		var done=k!="village" and DB.REGION.find(k)<int(g.S.seals)
 		var h=u.hot("go"+k)
+		if g.S.track_song and Chimes.ready(g) and k==("village" if Chimes.step(g)==18 else Chimes.destination(g)):
+			u.star(p+Vector2(0,-34),13,Chimes.SEA)
 		if k==now:
 			u.draw_arc(p,21+3*sin(u.t*4),0,TAU,32,Color.WHITE,3,true)
 		u.draw_circle(p,15,Color("#0a1136"))
@@ -688,11 +853,14 @@ func atlas(u,travel:bool):
 		u.say("אפשר לקפוץ לכל מקום שכבר ביקרתן בו",Vector2(720,747),19,PALE)
 	else:
 		u.card(Rect2(400,726,640,40),Color(.04,.06,.2,.85),Color("#6d6488"),1,20)
-		u.say(DB.GOAL[mini(9,int(g.S.seals))],Vector2(720,746),18,PALE,0,600)
+		u.say(objective(),Vector2(720,746),18,PALE,0,600)
 # ------------------------------------------------------------------ journal
 func journal(u):
 	u.window(Rect2(60,60,1320,700),"יומן המסע")
-	tabs(u,["משימות","יצורים","חותמות"],1340,100,170)
+	tabs(u,["משימות","יצורים","חותמות","פעמון הבוקר"],1340,100,184)
+	if tab==3:
+		songbook(u)
+		return
 	if tab==0:
 		var r=Rect2(96,166,1248,104)
 		u.card(r,Color("#1c2458"),GOLD,2,16)
@@ -724,6 +892,37 @@ func journal(u):
 			u.say(DB.BOSS[b][0] if ok else "עוד מחכה",Vector2(r.end.x-122,r.position.y+84),19,PALE if ok else SOFT,1)
 			u.say("פרס: "+DB.SET_NAME[DB.TIER[i+1]],Vector2(r.end.x-122,r.position.y+116),16,SOFT,1)
 			if ok:u.pic("boss/%d.webp"%b,Rect2(r.position+Vector2(4,24),Vector2(140,140)))
+func songbook(u):
+	var at=Chimes.step(g)
+	var chosen=clampi(pick if pick>=0 else at/2,0,8)
+	var verse=Chimes.VERSES[chosen]
+	var done=chosen<at/2
+	for i in 9:
+		var v=Chimes.VERSES[i]
+		var r=Rect2(850,167+i*62,479,55)
+		var unlocked=i<=at/2
+		var color=GOLD if i<at/2 else Chimes.SEA if unlocked else SOFT
+		u.card(r,Color("#243763") if chosen==i else Color("#10193a"),color if chosen==i else Color("#464e76"),2,12)
+		u.star(Vector2(r.end.x-28,r.get_center().y),13,color if unlocked else Color("#45496b"))
+		u.say(DB.REGION_NAME[DB.REGION[i]],Vector2(r.end.x-56,r.get_center().y),20,color,1,190)
+		u.say(v[3] if unlocked else "טרם התגלה",Vector2(r.position.x+20,r.get_center().y),18,SOFT,-1,205)
+		if unlocked:u.zone("verse%d"%i,r,func():pick=i)
+	u.card(Rect2(112,167,710,550),Color("#10193a"),Color("#697ba2"),2,18)
+	u.say("פעמון הבוקר   ·   %d מתוך 9 צלילים"%mini(9,at/2),Vector2(465,214),26,GOLD)
+	u.say(verse[3],Vector2(465,272),32,Chimes.SEA)
+	var lines=verse[8] if done else verse[4] if at%2==1 else [["lily","מישהו פיזר את צלילי הבוקר בממלכה. חפשו חיה עם מעוין זוהר, הקשיבו לרמז שלה והחזירו את הצליל לפעמון."]]
+	var y=330.0
+	for line in lines:
+		y=u.lines(DB.speaker(line[0])+" — "+line[1],Vector2(774,y),21,620,PALE,1,1.29)+10
+	u.divider(Vector2(465,522),530)
+	u.say(Chimes.hint(g),Vector2(465,564),22,Chimes.SEA,0,650)
+	if at<Chimes.LAST:
+		u.button("track",Rect2(255,611,420,68),"בחזרה למסע החותמות" if g.S.track_song else "לכוון את החץ אל הפעמון",func():
+			g.S.track_song=not g.S.track_song
+			g.store()
+			close(),{"size":23})
+	else:u.say("הסיפור הושלם",Vector2(465,650),28,GOLD)
+
 func quests(u,list:Array,box:Rect2,can_take:bool):
 	var seen=int(box.size.y/92)
 	scroller(u,Rect2(box.position.x-2,box.position.y,12,box.size.y),list.size(),seen)
@@ -769,13 +968,15 @@ func wares()->Array:
 			var set_=DB.TIER[t]
 			for i in 3:
 				for k in ([5] if arg=="smith" else [0,1,2,3,4]):
-					if g.has_gear(i,set_,k) or seals-t>1:continue
+					if g.has_gear(i,set_,k) or (arg!="smith" and seals-t>1):continue
 					out.append({"k":"gear","who":i,"slot":k,"set":set_,"up":0,"icon":DB.gear_icon(i,k,set_),"tint":Color(DB.RARITY[t]),"name":DB.gear_name(i,k,set_),"sub":"%s, ל%s"%[DB.RARITY_NAME[t],DB.SIS[i]],"price":DB.gear_price(k,set_)})
 	for id in DB.SHOP[arg][2]+(["b25","b11"] if arg=="smith" else []):
 		var d=DB.ITEM[id]
 		if d[2] in DB.ACC and d[3]>220+170*seals:continue
 		out.append({"k":"item","id":id,"icon":DB.item_icon(id),"tint":DB.item_tint(id),"name":d[0],"sub":d[1],"price":d[3],"have":int(g.S.bag.get(id,0))})
 	return out
+func surplus()->Array:
+	return goods(2).filter(func(q):return not q.id in ["b11","b25","b28"])
 func shop(u):
 	var sh=DB.SHOP[arg]
 	u.window(Rect2(60,60,1320,700),sh[0])
@@ -795,11 +996,11 @@ func shop(u):
 	if pick<0 and list.size()>0:pick=0
 	grid(u,list,Rect2(818,170,522,560),5,96,10)
 	if tab==1:
-		var junk=goods(2)
+		var junk=surplus()
 		var total=0
 		for q in junk:total+=q.price*q.n
-		if total>0:u.button("junk",Rect2(96,100,316,50),"למכור את כל הסחורה: %d"%total,func():ask("למכור את כל הסחורה והחומרים ב־%d מטבעות?"%total,[["למכור",func():
-			for q in goods(2):g.spend(q.id,q.n)
+		if total>0:u.button("junk",Rect2(96,100,316,50),"למכור עודפים ב־%d"%total,func():ask("למכור עודפים ב־%d מטבעות? עפרה, ברזל ונוצות אש יישארו בתיק."%total,[["למכור",func():
+			for q in surplus():g.spend(q.id,q.n)
 			g.S.coins+=total
 			g.sound("sfx_coin")
 			g.toast("התיק קל יותר, והארנק כבד יותר: +%d"%total,"loot/b7.webp")
@@ -831,12 +1032,13 @@ func reopen(t:int):
 	go(t)
 func buy(q):
 	var sum_=q.price*count
-	if sum_>int(g.S.coins):return
+	if count<1 or sum_>int(g.S.coins):return
+	if q.k=="gear" and (count!=1 or g.has_gear(q.who,q.set,q.slot)):return
 	g.S.coins-=sum_
 	g.sound("sfx_coin")
 	if q.k=="gear":
 		g.S.gear.append([q.who,q.set,q.slot,0])
-		g.toast("%s נכנס לתיק. ללבוש: מסך הציוד."%q.name,q.icon)
+		g.toast("%s נוסף לתיק"%q.name,q.icon)
 		var e=DB.tier_of(int(g.S.party[q.who].eq[q.slot][0]))
 		if DB.tier_of(q.set)>e:ask("להלביש את %s עכשיו?"%DB.SIS[q.who],[["ללבוש",func():
 			g.wear(q.who,g.S.gear.size()-1)
@@ -846,17 +1048,22 @@ func buy(q):
 		g.toast("%s ×%d"%[q.name,count],q.icon)
 	count=1
 func sell(q):
+	if count<1:return
 	if q.k=="gear":
+		if q.at<0 or q.at>=g.S.gear.size():return
+		var e=g.S.gear[q.at]
+		if [int(e[0]),int(e[1]),int(e[2]),int(e[3])]!=[q.who,q.set,q.slot,q.up]:return
 		g.S.gear.remove_at(q.at)
 		g.S.coins+=q.price
 	else:
+		if int(g.S.bag.get(q.id,0))<count:return
 		g.spend(q.id,count)
 		g.S.coins+=q.price*count
 	g.sound("sfx_coin")
 	count=1
 func forge(u):
 	faces(u,1300,206)
-	u.say("בוחרים פריט שהיא לובשת, והנפח מחזק אותו.",Vector2(800,206),20,SOFT)
+	u.say("בחרו פריט מצויד כדי לראות את השדרוג הבא.",Vector2(800,206),20,SOFT)
 	var h=g.S.party[who]
 	if pick<0:pick=5
 	for k in 6:
@@ -882,18 +1089,22 @@ func forge(u):
 		u.say(("%.1f%%  ←  %.1f%%"%[a[k]*100,b[k]*100]) if k=="crit" else "%d  ←  %d"%[int(a[k]),int(b[k])],Vector2(r.position.x+70,y),20,GOOD,-1)
 		y+=32
 	var cost=DB.upgrade_cost(int(e[0]),up)
-	var ok=int(g.S.coins)>=cost.coins and int(g.S.bag.get("b11",0))>=cost.ore and int(g.S.bag.get("b25",0))>=cost.iron
-	var x=c+150
-	for q in [["loot/b6.webp",cost.coins,int(g.S.coins)],["loot/b11.webp",cost.ore,int(g.S.bag.get("b11",0))],["loot/b25.webp",cost.iron,int(g.S.bag.get("b25",0))]]:
-		u.pic(q[0],u.square(Vector2(x,r.end.y-136),50))
-		u.say("%d/%d"%[mini(q[2],q[1]),q[1]] if q[1]<100 else str(q[1]),Vector2(x,r.end.y-100),18,GOOD if q[2]>=q[1] else BAD)
-		x-=150
+	var ok=g.can_pay(cost)
+	var materials=[["b6",cost.coins,int(g.S.coins)],["b11",cost.ore,int(g.S.bag.get("b11",0))],["b25",cost.iron,int(g.S.bag.get("b25",0))]]
+	if cost.feathers:
+		materials.append(["b28",cost.feathers,int(g.S.bag.get("b28",0))])
+		var help=Rect2(968,572,362,130)
+		u.card(help,Color("#131e49"),Color("#db9b61"),1,14)
+		u.say("נוצת אש",Vector2(1149,595),21,GOLD)
+		u.say("גריפון תכלת בחוף או דרקון גחלת בהר",Vector2(1149,630),18,PALE,0,330)
+		u.say("נוצה מובטחת תוך %d ניצחונות"%[4-int(g.S.flags.get("feather_misses",0))],Vector2(1149,668),18,GOOD)
+	for j in materials.size():
+		var q=materials[j]
+		var x=r.end.x-(j+.5)*r.size.x/materials.size()
+		u.pic("loot/%s.webp"%q[0],u.square(Vector2(x,r.end.y-136),50))
+		u.say("%d/%d"%[mini(q[2],q[1]),q[1]] if q[0]!="b6" else str(q[1]),Vector2(x,r.end.y-100),18,GOOD if q[2]>=q[1] else BAD)
 	u.button("forge",Rect2(c-130,r.end.y-76,260,60),"לשדרג",func():
-		g.S.coins-=cost.coins
-		g.spend("b11",cost.ore)
-		g.spend("b25",cost.iron)
-		h.eq[pick][1]=up+1
-		g.sound("sfx_forge")
+		if not g.upgrade(who,pick,int(e[0]),up):return
 		flash=.8
 		g.toast("%s +%d"%[DB.gear_name(who,pick,int(e[0])),up+1],DB.gear_icon(who,pick,int(e[0]))),{"on":ok,"sel":ok,"size":25,"snd":""})
 # ------------------------------------------------------------------ hall, letters, menu
@@ -969,41 +1180,83 @@ func slider(u,id:String,r:Rect2,v:float,set_:Callable):
 		drag=func(p):set_.call(clampf((p.x-r.position.x)/r.size.x,0,1))
 		drag.call(u.mouse),"")
 func menu(u):
-	u.window(Rect2(400,80,640,660),"הפסקה קטנה" if g.mode!="title" else "הגדרות")
-	var y=160.0
-	for q in [["מוזיקה","music"],["צלילים","sound"]]:
-		u.say(q[0],Vector2(980,y),23,PALE,1)
-		slider(u,"s"+q[1],Rect2(470,y-9,340,18),g.conf[q[1]],func(v):
-			g.conf[q[1]]=v
-			g.store_conf())
-		y+=64
-	for q in [["קרבות קלים יותר","ease"],["מסך מלא","full"]]:
-		u.say(q[0],Vector2(980,y),23,PALE,1)
-		u.button("b"+q[1],Rect2(470,y-25,130,50),"כן" if g.conf[q[1]] else "לא",func():
-			g.conf[q[1]]=not g.conf[q[1]]
-			if q[1]=="full":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if g.conf.full else DisplayServer.WINDOW_MODE_WINDOWED)
-			g.store_conf(),{"sel":g.conf[q[1]],"size":20})
-		y+=62
-	u.divider(Vector2(720,y-6),480)
+	u.window(Rect2(247,98,946,610),"הפסקה קטנה" if g.mode!="title" else "הגדרות")
+	var actions=[["איך משחקים",func():open("controls")]]
 	if g.mode!="title":
-		u.button("back",Rect2(560,y+14,320,60),"להמשיך לשחק",func():close(),{"size":24})
-		u.button("save",Rect2(560,y+84,320,60),"לשמור",func():
-			g.S.at=[g.world.here().x,g.world.here().y]
-			open("slots","save"),{"size":24,"snd":""})
-		u.button("quit",Rect2(560,y+154,320,60),"למסך הפתיחה",func():
-			g.S.at=[g.world.here().x,g.world.here().y]
+		actions.push_front(["להמשיך לשחק",func():close()])
+		actions.append(["שלוש האחיות",func():open("sisters")])
+		actions.append(["שמירת המסע",func():open("slots","save")])
+		actions.append(["שמירה וחזרה לפתיחה",func():
 			g.store()
 			close()
-			g.title(),{"size":24})
-		u.say("תנועה: חצים או לחיצה. רווח: דיבור וקפיצה. X: תקיפה. Tab: החלפת אחות.",Vector2(720,716),16,SOFT,0,580)
-	else:
-		u.lines("חצים או WASD, או פשוט לחיצה על המקום\nרווח: דיבור וקפיצה\nX: תקיפה בשדה\nTab: החלפת אחות מובילה",Vector2(720,y+36),21,560,SOFT,0,1.7)
+			g.title()])
+	else:actions.append(["לתפריט הראשי",func():close()])
+	for i in actions.size():
+		u.button("action%d"%i,Rect2(304,182+i*84,330,66),actions[i][0],actions[i][1],{"size":23})
+	u.say("צליל, תצוגה וקושי",Vector2(1110,165),25,GOLD,1)
+	var y=216
+	for q in [["מוזיקה","music"],["צלילים","sound"]]:
+		u.say(q[0],Vector2(1110,y),22,PALE,1)
+		slider(u,"s"+q[1],Rect2(716,y-9,245,18),g.conf[q[1]],func(v):
+			g.conf[q[1]]=v
+			g.store_conf())
+		y+=62
+	for q in [["פחות תנועה ואפקטים","reduce"],["מסך מלא","full"]]:
+		if q[1]=="full" and OS.has_feature("mobile"):continue
+		u.say(q[0],Vector2(1110,y),22,PALE,1,235)
+		u.button("b"+q[1],Rect2(702,y-29,136,58),"כן" if g.conf[q[1]] else "לא",func():
+			g.conf[q[1]]=not g.conf[q[1]]
+			if q[1]=="full":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if g.conf.full else DisplayServer.WINDOW_MODE_WINDOWED)
+			g.store_conf(),{"sel":g.conf[q[1]],"size":21})
+		y+=67
+	u.say("רמת קושי",Vector2(913,473),19,GOLD)
+	for i in 3:
+		u.button("difficulty%d"%i,Rect2(1000-155*i,495,150,60),DB.DIFFICULTY[i],func():g.set_difficulty(i),{"size":21,"sel":g.difficulty()==i})
+	u.say(DB.RULES[g.difficulty()],Vector2(912,582),17,SOFT,0,486)
+	u.divider(Vector2(720,608),680)
+	u.say("גררו את המחוון לשינוי עוצמת הצליל" if g.touch_mode else "עברו עם Tab בין הכפתורים ושנו את עוצמת הצליל בחצים",Vector2(720,649),19,SOFT)
+func controls(u):
+	u.window(Rect2(105,62,1230,690),"איך משחקים")
+	var columns=[
+		["מקלדת ועכבר",[
+			["W A S D","תנועה גם עם החצים או בלחיצה על הדרך"],
+			["Shift","הליכה שקטה ליד חיות"],
+			["E  /  Enter","דיבור, פתיחת תיבה או הפעלה"],
+			["רווח","פעולה קרובה או קפיצה בשטח פנוי"],
+			["X  /  F","פתיחת קרב בשטח"],
+			["Q  /  Tab","החלפת אחות  ·  P למסך האחיות"],
+			["I  /  C  /  K","תיק, ציוד ועץ כוחות"],
+			["M  /  J","מפה ויומן המסע"],
+			["Esc  /  F1","תפריט ועזרה"]]],
+		["מגע בטלפון",[
+			["שמאל","גררו את העיגול בכיוון הרצוי"],
+			["הליכה","גרירה קטנה להליכה וגדולה לריצה"],
+			["הקשה","געו בשביל או בדמות כדי להתקרב"],
+			["פעולה","לחצו ליד אדם או תיבה על השם שיופיע"],
+			["ימין","קפיצה ופעולה מול יצור"],
+			["דיוקן","געו בפנים של האחות שתוביל"],
+			["מצפן","געו במפה הקטנה כדי לפתוח את המפה"],
+			["היומן","חפשו את הפעמון כדי לעקוב אחרי הסיפור"],
+			["קרב","בחרו פעולה ומטרה ואז געו כשהטבעות נפגשות"]]]]
+	for i in 2:
+		var x=744 if i==0 else 151
+		var col=columns[i]
+		u.say(col[0],Vector2(x+538,134),30,GOLD,1)
+		for j in col[1].size():
+			var q=col[1][j]
+			var y=195+j*49
+			u.card(Rect2(x+395,y-20,147,40),Color("#202c56"),Color("#677eab"),1,9)
+			u.say(q[0],Vector2(x+468,y),19,GOLD,0,134)
+			u.say(q[1],Vector2(x+378,y),20,PALE,1,374)
+	u.divider(Vector2(720,628),822)
+	u.say("בתפריטים בוחרים בחצים או עם Tab ומאשרים ברווח. בקרב אפשר לבחור גם עם 1 עד 6.",Vector2(855,681),20,SOFT,0,854)
+	u.button("ok",Rect2(168,650,202,64),"הבנתי",func():close(),{"size":24})
 ## Three places for three journeys. Choose one to start, to go on, or to keep the journey in.
 func slots(u):
 	var how=arg
 	u.window(Rect2(250,90,940,630),{"new":"מסע חדש: איפה לשמור?","load":"מסעות שמורים","save":"לשמור את המסע"}.get(how,""))
 	for i in 3:
-		var d=g.slot_info(i)
+		var d=saved_slots[i]
 		var r=Rect2(300,170+i*170,840,150)
 		var on=i==int(g.conf.slot)
 		u.card(r,Color(.06,.08,.24,.92),GOLD if on else Color(.55,.6,.85,.7),2 if on else 1,18)
@@ -1029,7 +1282,7 @@ func pick_slot(i:int,how:String,full:bool):
 			if full:ask("להתחיל כאן מסע חדש? המסע שהיה שמור כאן יימחק.",[["להתחיל מחדש",func():
 				g.use_slot(i)
 				close()
-				g.start(false)],["לא",Callable()]])
+				g.start(false)],["לא",Callable()]],1)
 			else:
 				g.use_slot(i)
 				close()
@@ -1045,7 +1298,7 @@ func pick_slot(i:int,how:String,full:bool):
 				g.sound("sfx_perfect")
 				close()
 				g.toast("המסע נשמר במקום %d."%(i+1),"loot/c20.webp")
-			if full and i!=int(g.conf.slot):ask("לשמור על המסע שכבר שמור כאן?",[["לשמור",keep],["לא",Callable()]])
+			if full and i!=int(g.conf.slot):ask("לשמור על המסע שכבר שמור כאן?",[["לשמור",keep],["לא",Callable()]],1)
 			else:keep.call()
 func finale(u):
 	u.draw_rect(Rect2(0,0,1440,810),Color(.03,.04,.16,.88))
@@ -1056,5 +1309,5 @@ func finale(u):
 	u.pic("res://art/star.webp",u.square(Vector2(720,150+sin(u.t)*8),170))
 	for i in 3:hd(u,[1,0,2][i],Vector2(470+i*250,610),1.1,[1,0,7][i])
 	u.say("הכוכב חזר הביתה",Vector2(720,672),46,GOLD)
-	u.say("תשע חותמות, שלוש אחיות, לילה אחד ארוך",Vector2(720,718),24,PALE)
+	u.say("כדי לחזור לכפר גשו אל האור שעל השטיח בחדר",Vector2(720,718),24,PALE)
 	if u.t-since>2:u.button("fin",Rect2(570,744,300,56),"להמשיך לטייל",func():close(),{"size":22})

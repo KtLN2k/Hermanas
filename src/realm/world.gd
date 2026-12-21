@@ -1,6 +1,8 @@
 extends Node2D
 ## One map at a time: ground, houses, people, creatures, treasure, and three sisters walking through it.
 const K=preload("res://src/realm/kit.gd")
+const LanternWalk=preload("res://src/realm/lantern_walk.gd")
+const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
 const Actor=preload("res://src/realm/actor.gd")
@@ -37,6 +39,9 @@ var path=[]
 var goal=null
 var spots=[]               # things to touch or talk to
 var people=[]
+var wild=[]
+var prints
+var lanterns
 var cat                     # Ginger, the neighbour's cat
 var doorways=[]
 var foes=[]
@@ -55,7 +60,13 @@ var strike=-1.0
 var hurt=0.0
 var run=0.0
 var puff=0.0
-var face_wait=0.0
+var velocity=Vector2.ZERO
+var ahead=Vector2.ZERO
+var target_foe=null
+var impact=0.0
+var launched=false
+var released=false
+var last_stride=0.0
 var near=null
 var time=0.0
 var focus=null
@@ -78,6 +89,9 @@ func open(name:String,from:="",at=null):
 	if id!="" and id!=name:
 		K.forget("map/")
 	id=name
+	frozen=false
+	target_foe=null
+	g.release_stick()
 	m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%name))
 	spots=[];people=[];doorways=[];cat=null;foes=[];tall=[];lamps=[];levers=[];spikes=[];gate_cells=[];gate=null;boss=null;path=[];goal=null;near=null;focus=null;strike=-1;leap=-1;air=0;reveal=0
 	cols=int(m.w)/cell
@@ -102,6 +116,8 @@ func open(name:String,from:="",at=null):
 		base.add_child(w)
 	if not m.safe and float(m.dark)<.05 or name=="village":
 		top.add_child(sheet_of(size,CLOUD,{"area":size}))
+	prints=Footprints.new()
+	base.add_child(prints)
 	var mats={}
 	for p in m.props:add_prop(p,mats)
 	if m.gate:
@@ -176,6 +192,15 @@ func open(name:String,from:="",at=null):
 		else:glow_at(boss.position+Vector2(0,-90),460,Color("#a86bff"),.5)
 	if float(m.dark)>.05:darkness()
 	pets()
+	Chimes.populate(self)
+	lanterns=null
+	if name=="village":
+		lanterns=LanternWalk.new()
+		lanterns.setup(self)
+	if name=="bedroom" and int(g.S.seals)>=9:
+		var portal=nearest(Vector2(760,720))
+		glow_at(portal,210,Color("#8ffff3"),.85)
+		spots.append({"p":portal,"r":132,"kind":"return","text":"בחזרה לכפר השקד"})
 	cam.zoom=Vector2.ONE*(.9 if m.biome=="room" else .95)
 	dress()
 	place(from,at)
@@ -343,17 +368,20 @@ func place(from:String,at=null):
 				_:look=Vector2.DOWN
 			p=s.p+look*(150 if s.get("side","in") in ["n","s","e","w"] else 96)
 			break
-	p=nearest(p)
+	if at==null or not fits(p):p=nearest(p)
 	trail=[]
 	for i in 60:trail.append(p-look*i*4 if fits(p-look*i*4) else trail[-1] if i>0 else p)
 	for i in dolls.size():
-		dolls[i].dir=Doll.facing(look)
+		dolls[i].snap_facing(Doll.facing(look))
 		dolls[i].position=p if i==0 else beside(i)
 		dolls[i].play(Doll.IDLE)
 	armed=false
 	camp=[]
 	still=0
 	run=0
+	velocity=Vector2.ZERO
+	ahead=Vector2.ZERO
+	last_stride=0.0
 	cam.position=p
 	cam.reset_smoothing()
 func dress():
@@ -364,20 +392,35 @@ func dress():
 		var who=int(g.S.lead)
 		var d=Doll.new()
 		d.scale=Vector2.ONE*HERO
-		d.dress(who,g.looks(who))
+		d.dress(who,g.looks(who),int(g.S.party[who].eq[5][1]))
 		d.position=trail[i*18] if trail.size()>i*18 else Vector2.ZERO
 		stage.add_child(d)
 		dolls.append(d)
 		keep.append_array(d.keys())
 	Doll.tidy(keep)
 func refresh():
-	var d=[]
-	for x in dolls:d.append([x.position,x.dir])
+	var old=lead()
 	dress()
-	dolls[0].position=d[0][0]
-	dolls[0].dir=d[0][1]
-	dolls[0].yaw=dolls[0].goal()
-	dolls[0].act("show" if randf()<.5 else "surprise",1.3)
+	var d=lead()
+	d.position=old.position
+	d.snap_facing(old.dir)
+	d.yaw=old.yaw
+	d.mir=old.mir
+	d.air=air
+	if leap>=0:
+		d.play(Doll.JUMP,false)
+		d.t=old.t
+		d.moving=true
+	elif velocity.length()>1:
+		d.play(Doll.RUN if run>190 else Doll.WALK)
+		d.t=old.t
+		d.moving=true
+	else:d.act("show",1.3)
+func halt():
+	path=[]
+	goal=null
+	velocity=Vector2.ZERO
+	run=0.0
 func want()->Vector2:
 	if g.locked() or frozen or strike>=0:return Vector2.ZERO
 	var v=Vector2(Input.get_axis("ui_left","ui_right"),Input.get_axis("ui_up","ui_down"))
@@ -395,71 +438,117 @@ func want()->Vector2:
 				if goal:
 					var q=goal
 					goal=null
-					touch(q)
+					if spots.has(q) and here().distance_to(q.p)<=q.r+18:touch(q)
+					elif spots.has(q):
+						if q.has("who") and q.has("last_target") and q.last_target.distance_to(q.p)>20:
+							goal=q
+							q.last_target=q.p
+							path=route(here(),q.p)
+						else:g.toast("כדאי להתקרב עוד קצת.")
+				velocity=Vector2.ZERO
 				return Vector2.ZERO
 			to=path[0]-here()
 		return to.normalized()*(clampf(to.length()/40.0,.45,1) if path.size()==1 else 1.0)
 	return Vector2.ZERO
 func _process(dt):
 	dt=minf(dt,.05)
-	if m.is_empty():return
+	if m.is_empty() or not visible:return
 	time+=dt
 	for l in lamps:
 		l[0].modulate.a=l[1]*(.86+.14*sin(time*3.1+l[2])+.05*sin(time*11.0+l[2]*3))
 	if dolls.is_empty():return
+	if not g.locked() and not frozen:
+		for a in wild:
+			a.visible=a.position.distance_squared_to(here())<1200*1200
+			a.tick(dt)
+			if a.marked:
+				for s in spots:
+					if s.kind=="chime" and s.get("who")==a:s.p=a.position
 	step(dt)
 	follow(dt)
-	if not g.locked():
+	if not g.locked() and not frozen:
 		creatures(dt)
-		traps(dt)
-		sense()
+		if not g.locked():traps(dt)
+		if not g.locked() and strike<0:sense()
 	villagers(dt)
 	kitty(dt)
 	fade(dt)
 	view(dt)
+# A tap must stop on its last waypoint. A manual turn has a short braking
+# phase. Resolve collisions in pieces smaller than the character's footprint.
+func slide(delta:Vector2):
+	var d=lead()
+	var steps=maxi(1,ceili(delta.length()/5.0))
+	var part=delta/steps
+	for i in steps:
+		if fits(d.position+part):
+			d.position+=part
+			continue
+		var dx=Vector2(part.x,0)
+		var dy=Vector2(0,part.y)
+		if fits(d.position+dx):d.position+=dx
+		else:velocity.x=0.0
+		if fits(d.position+dy):d.position+=dy
+		else:velocity.y=0.0
+
+func desired(v:Vector2)->Vector2:
+	if v.is_zero_approx():return Vector2.ZERO
+	var power=v.length()
+	var speed=lerpf(48.0,RUN,power)
+	if Input.is_key_pressed(KEY_SHIFT):speed=minf(speed,WALK)
+	if m.biome=="room":speed=minf(speed,WALK*1.25)
+	return v.normalized()*speed*g.walk_bonus()
+
 func step(dt):
 	var d=lead()
+	d.breeze=g.sky.wind
+	if frozen or g.locked():
+		velocity=Vector2.ZERO
+		run=0
+		if not frozen and d.anim in [Doll.WALK,Doll.RUN]:
+			d.moving=false
+			d.play(Doll.IDLE)
+		return
+	if strike>=0:
+		advance_strike(dt)
+		return
 	var v=want()
-	var slow=Input.is_key_pressed(KEY_SHIFT) or v.length()<.55 or m.biome=="room"
-	var speed=(WALK if slow else RUN)*g.walk_bonus()
-	if m.biome=="room":speed=WALK*1.25
-	run=move_toward(run,speed if v!=Vector2.ZERO else 0.0,dt*(1500 if v!=Vector2.ZERO else 2100))
+	if g.locked() or frozen:return
+	var target=desired(v)
+	var brake=target.length_squared()<velocity.length_squared() or target.dot(velocity)<0
+	velocity=velocity.move_toward(target,(3900.0 if brake else 2250.0)*dt)
+	if not path.is_empty():
+		# Steer along the already collision-tested segment at tight corners.
+		velocity=v.normalized()*minf(velocity.length(),here().distance_to(path[0])/maxf(dt,.001))
 	if leap>=0:
 		leap+=dt
-		var q=leap/.62
-		air=sin(minf(q,1)*PI)*74
+		# The jump clip bends the knees first and plants the boots at .56 s.
+		var q=clampf((leap-.07)/.49,0,1)
+		air=296.0*q*(1.0-q)
 		d.air=air
-		d.t=q*8
-		if q>=1:
+		d.t=minf(1.0,leap/.62)*8.0
+		if leap>=.62:
 			leap=-1
-			air=0
-			d.air=0
 			d.moving=false
-			FX.play(base,"act_4" if not m.biome=="snow" else "act_3",d.position+Vector2(0,-6),{"size":120,"fps":30})
+			FX.play(base,"act_3" if m.biome=="snow" else "act_4",d.position+Vector2(0,-6),{"size":120,"fps":30})
 			g.sound("sfx_step",-6)
-	if strike>=0:
-		strike+=dt
-		if strike>.55:strike=-1
-		return
 	var was=d.position
-	if v!=Vector2.ZERO:
-		var mv=v.normalized()*run*dt
-		if fits(d.position+mv):d.position+=mv
-		elif fits(d.position+Vector2(mv.x,0)) and absf(mv.x)>.2:d.position.x+=mv.x
-		elif fits(d.position+Vector2(0,mv.y)) and absf(mv.y)>.2:d.position.y+=mv.y
-		elif path.size()>0:
-			path=route(d.position,path[-1]) if goal else []
-		turn(d,v,dt)
-	var gone=d.position.distance_to(was)
-	if gone>.05:
+	slide(velocity*dt)
+	var delta=d.position-was
+	var gone=delta.length()
+	run=gone/maxf(dt,.001)
+	if not v.is_zero_approx():turn(d,v,dt)
+	if gone>.001:
 		still=0
 		if leap<0:
-			d.play(Doll.WALK if run<200 else Doll.RUN)
+			# Hysteresis avoids starting a fresh blend every frame near the threshold.
+			d.play(Doll.RUN if run>(174 if d.anim==Doll.RUN else 202) else Doll.WALK)
 			d.moving=true
-			var old=int(d.t)%8
-			d.t+=gone/(84.0 if d.anim==Doll.WALK else 140.0)*8.0
-			var now=int(d.t)%8
-			if old!=now and now in [1,5]:footstep(d)
+			var cycle=lerpf(84.0,140.0,d.running_mix)*lerpf(.65,1.0,Doll.G[d.who].m)
+			var old=floori(last_stride/4.0)
+			last_stride=fmod(last_stride+gone*8.0/cycle,8.0)
+			d.t=last_stride
+			if old!=floori(d.t/4.0):footstep(d)
 		if d.position.distance_to(trail[0])>=4:
 			var k=int(d.position.distance_to(trail[0])/4)
 			var a=trail[0]
@@ -467,19 +556,20 @@ func step(dt):
 			trail.resize(60)
 	else:
 		still+=dt
-		if leap<0:
+		if not path.is_empty() and dt>.005:
+			halt()
+		if leap<0 and d.anim in [Doll.WALK,Doll.RUN,Doll.JUMP]:
 			d.moving=false
 			d.play(Doll.IDLE)
-func turn(d,v:Vector2,dt):
-	var to=Doll.facing(v)
-	if d.dir==to:return
-	var w=d.get_meta("turn",0.0)+dt
-	if w>.034:
-		d.dir=Doll.toward(d.dir,to)
-		w=0
-	d.set_meta("turn",w)
+func turn(d,v:Vector2,_dt):
+	var old=Vector2.from_angle(PI*.5-d.dir*PI*.25)
+	if absf(old.angle_to(v))>PI/8.0+.05:d.dir=Doll.facing(v)
 func footstep(d):
-	if m.biome!="room":
+	if not g.conf.reduce and (m.biome in ["snow","desert","beach"] or g.sky.rain>.35):
+		var direction=velocity.normalized()
+		var side=-1 if d.t<4 else 1
+		prints.leave(d.position+direction.orthogonal()*side*8,direction.angle(),m.biome,g.sky.rain)
+	if m.biome!="room" and not g.conf.reduce:
 		var e={"snow":"act_3","meadow":"act_1","jungle":"act_1","night":"act_1"}.get(m.biome,"act_0")
 		if d.anim==Doll.RUN:FX.play(base,e,d.position+Vector2(randf_range(-6,6),-4),{"size":74,"fps":26,"tint":Color(1,1,1,.75)})
 	if d==lead():g.sound("sfx_step",-17 if d.anim==Doll.RUN else -22)
@@ -524,28 +614,46 @@ func jump():
 	d.moving=true
 	g.sound("sfx_jump",-8)
 ## A swing in the open: reaching a creature first gives the sisters the first turn.
-func swing():
-	if strike>=0 or leap>=0 or g.locked() or m.safe:return
-	path=[]
+func swing(preferred=null):
+	if strike>=0 or leap>=0 or g.locked() or frozen or m.safe:return
+	halt()
 	strike=0
+	launched=false
+	released=false
 	var d=lead()
-	d.moving=false
-	d.act(["swing","slash","shoot"][d.who],1.25)
-	g.sound(["sfx_magic","sfx_slash","sfx_arrow"][d.who],-5)
+	var action=["swing","slash","shoot"][d.who]
+	d.act(action,1.25)
+	impact=Doll.M.HIT[action]/1.25
 	var reach=[170,130,300][d.who]
-	var best=null
+	target_foe=null
 	for f in foes:
-		var q=f.position-d.position
-		if q.length()<reach and (best==null or q.length()<(best.position-d.position).length()):best=f
-	if best:
-		d.dir=Doll.facing(best.position-d.position)
-		if d.who!=1:FX.play(top,"s%d_0_1"%d.who,d.position+Vector2(0,-60),{"size":110,"fps":40,"flip":best.position.x<d.position.x}).create_tween().tween_property(top.get_child(-1),"position",best.position+Vector2(0,-50),.26)
-		await get_tree().create_timer(.3).timeout
-		if is_instance_valid(best):
-			best.flash()
-			FX.play(top,"act_7",best.position+Vector2(0,-60),{"size":190,"fps":30})
-			await get_tree().create_timer(.16).timeout
-			if is_instance_valid(best) and not g.locked():meet(best,1)
+		var distance=f.position.distance_to(here())
+		if distance>=reach or not clear(here(),f.position):continue
+		if f==preferred or target_foe==null or distance<target_foe.position.distance_to(here()):target_foe=f
+		if f==preferred:break
+	if target_foe:d.dir=Doll.facing(target_foe.position-here())
+
+func advance_strike(dt:float):
+	strike+=dt
+	var d=lead()
+	var flight=.16 if d.who!=1 else 0.0
+	if strike>=impact and not launched:
+		launched=true
+		g.sound(["sfx_magic","sfx_slash","sfx_arrow"][d.who],-5)
+		if is_instance_valid(target_foe) and flight>0:
+			var from=d.to_global(d.tip(0,Doll.G[d.who].mid))
+			var to=target_foe.position+Vector2(0,-50)
+			var effect=FX.play(top,"s%d_0_1"%d.who,from,{"size":110,"fps":40,"flip":to.x<from.x})
+			effect.create_tween().tween_property(effect,"position",to,flight)
+	if strike>=impact+flight and not released:
+		released=true
+		if is_instance_valid(target_foe):
+			target_foe.flash()
+			FX.play(top,"act_7",target_foe.position+Vector2(0,-60),{"size":190,"fps":30})
+	if strike>=impact+flight+.14:
+		strike=-1
+		if is_instance_valid(target_foe):meet(target_foe,1)
+		target_foe=null
 # ------------------------------------------------------------------ everyone else
 func creatures(dt):
 	var p=here()
@@ -567,7 +675,7 @@ func creatures(dt):
 			f.seen=maxf(0,f.seen-dt)
 			if f.seen<.6:go(f,p,172*dt)
 			f.look(p-f.position)
-			if d<50 and air<30 and not g.locked():
+			if d<50 and air<30 and not g.locked() and (strike<0 or f!=target_foe):
 				f.set_meta("state",st)
 				var back=Doll.facing(f.position-p)
 				var off=absi(posmod(back-lead().dir+4,8)-4)
@@ -637,7 +745,9 @@ func fade(dt):
 		var hide=t[1].has_point(p+Vector2(0,-30)) and p.y<t[0].position.y-4
 		t[0].modulate.a=move_toward(t[0].modulate.a,.36 if hide else 1.0,dt*3.5)
 func view(dt):
-	var to=here()+Vector2(0,-46)
+	var look=velocity*.19 if not g.locked() else Vector2.ZERO
+	ahead=ahead.lerp(look,1.0-exp(-dt*5.0))
+	var to=here()+Vector2(0,-46)+ahead
 	if focus!=null:to=focus
 	var half=Vector2(720,405)/cam.zoom
 	var a=Vector2(minf(half.x,m.w*.5),minf(half.y,m.h*.5))
@@ -645,7 +755,7 @@ func view(dt):
 	to=to.clamp(a,b)
 	cam.position=cam.position.lerp(to,1.0-exp(-dt*(3.2 if focus!=null else 7.0))).clamp(a,b)
 	shake=move_toward(shake,0,dt*26)
-	cam.offset=Vector2(sin(time*71),cos(time*57))*shake
+	cam.offset=Vector2(sin(time*71),cos(time*57))*shake if not g.conf.reduce else Vector2.ZERO
 # ------------------------------------------------------------------ touching things
 func sense():
 	var p=here()
@@ -686,10 +796,12 @@ func enter(s):
 		d.dir=4
 		d.play(Doll.WALK)
 		d.moving=true
+		var origin=d.position
+		var finish=s.p+Vector2(0,-4)
 		var w=create_tween()
 		w.tween_method(func(q):
-			d.position=d.position.lerp(s.p+Vector2(0,-4),q*.3)
-			d.t+=.35,0.0,1.0,.28)
+			d.position=origin.lerp(finish,q)
+			d.t=origin.distance_to(d.position)*8.0/84.0,0.0,1.0,.28)
 		s.way.swing(d.position)
 		await get_tree().create_timer(.3).timeout
 		d.moving=false
@@ -710,15 +822,25 @@ func enter(s):
 		return
 	g.travel(s.to,id)
 func touch(s):
+	if frozen or g.locked() or leap>=0 or strike>=0 or not spots.has(s):return
 	if s.kind in ["door","exit","lair","letter"]:return
+	halt()
 	var d=lead()
 	if here().distance_to(s.p)>3:d.dir=Doll.facing((s.who.position if s.has("who") else s.p+Vector2(0,-40))-here())
 	g.use(s)
 func tap(p:Vector2):
-	if g.locked() or strike>=0:return
+	if g.locked() or frozen or strike>=0:return
+	for s in spots:
+		if s.kind!="door":continue
+		if Rect2(s.p-Vector2(74,160),Vector2(148,190)).has_point(p):
+			if here().distance_to(s.p)<s.r+22:enter(s)
+			else:
+				goal=null
+				path=route(here(),s.p)
+			return
 	for f in foes:
 		if Rect2(f.position+Vector2(-60,-130),Vector2(120,140)).has_point(p):
-			if f.position.distance_to(here())<[170,130,300][lead().who]:swing()
+			if f.position.distance_to(here())<[170,130,300][lead().who]:swing(f)
 			else:
 				path=route(here(),f.position)
 				goal=null
@@ -733,6 +855,7 @@ func tap(p:Vector2):
 			touch(pick)
 			return
 		goal=pick
+		pick["last_target"]=pick.p
 		path=route(here(),pick.p)
 	else:
 		goal=null
@@ -799,28 +922,35 @@ func pets():
 	stage.add_child(cat)
 	if mode=="wild":spots.append({"p":cat.position,"r":70,"kind":"pet","who":cat,"text":"להרים את ג׳ינג׳י"})
 func kitty(dt):
-	if cat==null or not is_instance_valid(cat):return
+	if cat==null or not is_instance_valid(cat) or g.locked() or frozen:return
 	var mode=cat.get_meta("mode")
+	if mode=="wild":
+		for item in spots:
+			if item.kind=="pet":item.p=cat.position
 	var p=here()
 	var d=p-cat.position
 	if mode=="follow":
 		var ang=PI*.5-lead().dir*PI*.25
 		var to=p-Vector2.from_angle(ang)*34+Vector2.from_angle(ang+PI*.5)*62+Vector2(0,12)
+		if not fits(to) or not clear(cat.position,to):to=trail[16]
+		if not clear(cat.position,to):to=trail[mini(28,trail.size()-1)]
 		var gap=to-cat.position
 		if gap.length()>14:
 			cat.walking=true
-			cat.position+=gap.limit_length(minf(gap.length(),maxf(run,WALK)*1.08*dt))
+			var step_to=cat.position+gap.limit_length(maxf(run,WALK)*1.17*dt)
+			if fits(step_to):cat.position=step_to
+			else:cat.walking=false
 			cat.look(gap)
 		else:
 			cat.walking=false
 			if absf(d.x)>8:cat.face=signf(d.x)
-		if gap.length()>600:cat.position=to
+		if gap.length()>600:cat.position=nearest(trail[16])
 		return
 	var w=float(cat.get_meta("wait"))-dt
 	var to=cat.get_meta("to")
 	if mode=="wild" and d.length()<190 and run>200:          # running at him scares him off
 		var away=cat.position-d.normalized()*160
-		if free_at(away):
+		if fits(away) and clear(cat.position,away):
 			cat.set_meta("to",away)
 			to=away
 			if w<0:
@@ -845,6 +975,7 @@ func kitty(dt):
 	cat.set_meta("wait",w)
 func catch(s):
 	if cat==null:return
+	near=null
 	spots.erase(s)
 	lead().act("pick")
 	cat.act("happy")
@@ -869,6 +1000,32 @@ func open_chest(s):
 	FX.play(stage,"act_13",s.node.position+Vector2(0,-30),{"size":230,"z_index":5})
 	await get_tree().create_timer(.42).timeout
 	frozen=false
+
+class Footprints extends Node2D:
+	var marks=[]
+	func leave(foot:Vector2,angle:float,biome:String,rain:float):
+		var wet=rain>.35
+		var tint=Color("#b7e5ff") if wet else Color("#607db8") if biome=="snow" else Color("#975d3a")
+		marks.append([foot,angle,tint,wet,0.0])
+		if marks.size()>18:marks.pop_front()
+	func _process(dt):
+		if not is_visible_in_tree() or marks.is_empty():return
+		for i in range(marks.size()-1,-1,-1):
+			var m=marks[i]
+			m[4]+=dt/(.52 if m[3] else 3.8)
+			if m[4]>=1:marks.remove_at(i)
+		queue_redraw()
+	func _draw():
+		for m in marks:
+			var color=Color(m[2],.53*(1-m[4]))
+			if m[3]:
+				draw_set_transform(m[0],0,Vector2(1,.45))
+				draw_arc(Vector2.ZERO,4+25*m[4],0,TAU,18,color,2.3,true)
+			else:
+				draw_set_transform(m[0],m[1],Vector2(1,.75))
+				draw_circle(Vector2(2,0),4.5,color)
+				draw_circle(Vector2(-5,0),3,color)
+		draw_set_transform(Vector2.ZERO)
 
 ## A door that can be entered: a warm glow on the step, a small golden arrow over the painted door
 ## when a sister comes near, and the door itself swinging inward onto a lit room.

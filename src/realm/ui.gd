@@ -1,5 +1,6 @@
 extends Node2D
 ## The pen: everything on the glass is drawn fresh each frame; whatever can be pressed registers itself while being drawn.
+const Doll=preload("res://src/realm/doll.gd")
 const K=preload("res://src/realm/kit.gd")
 const GOLD=Color("#f3cf7e")
 const PALE=Color("#f7efd9")
@@ -16,8 +17,108 @@ var styles={}
 var t=0.0
 var pulse={}
 var tip=null
-var fixed=false
+var focus_id=""
+var keyboard=false
+var context=""
+func clear_focus():
+	zones.clear()
+	focus_id=""
+	over=null
+	tip=null
+func scope()->String:
+	return "%s/%s/%d/%s/%d"%[g.mode,g.scr.name,g.scr.page,g.scr.arg,g.scr.tab]
+func pointer(p:Vector2):
+	mouse=p
+	keyboard=false
+func choices()->Array:
+	if scope()!=context:return []
+	return zones.filter(func(z):return z.act.is_valid() and z.id!="" and z.id!="scroll")
+func focus_index(items:Array)->int:
+	for i in items.size():
+		if items[i].id==focus_id:return i
+	return 0
+func navigate(k:int,go:bool):
+	var items=choices()
+	if items.is_empty():return
+	keyboard=true
+	mouse=Vector2(-99,-99)
+	var index=focus_index(items)
+	var z=items[index]
+	if go:
+		if z.id in ["smusic","ssound"]:return
+		invoke(z)
+		return
+	if k in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		g.scr.roll(-1 if k==KEY_PAGEUP else 1)
+		return
+	if k==KEY_TAB:
+		index=posmod(index+(-1 if Input.is_key_pressed(KEY_SHIFT) else 1),items.size())
+	else:
+		var axis={KEY_LEFT:Vector2.LEFT,KEY_A:Vector2.LEFT,KEY_RIGHT:Vector2.RIGHT,KEY_D:Vector2.RIGHT,KEY_DOWN:Vector2.DOWN,KEY_S:Vector2.DOWN,KEY_W:Vector2.UP,KEY_UP:Vector2.UP}.get(k,Vector2.ZERO)
+		if axis==Vector2.ZERO:return
+		if z.id in ["smusic","ssound"] and axis.x!=0:
+			var option=z.id.substr(1)
+			g.conf[option]=clampf(g.conf[option]+axis.x*.05,0,1)
+			g.store_conf()
+			return
+		var best=INF
+		for i in items.size():
+			var offset=items[i].r.get_center()-z.r.get_center()
+			var forward=offset.dot(axis)
+			if forward<4:continue
+			var diff=absf(offset.cross(axis))
+			var cost=forward+diff*2.4+diff*diff/forward
+			if cost<best:
+				index=i
+				best=cost
+		if best==INF and axis.y!=0:
+			if g.scr.scroll_max>0:g.scr.roll(int(axis.y))
+			elif g.mode=="title" and g.scr.name=="":index=posmod(index+int(axis.y),items.size())
+	focus_id=items[index].id
+func invoke(z):
+	down_id=z.id
+	pulse[z.id]=t
+	if z.act.is_valid():
+		if z.snd!="":g.sound(z.snd,-8)
+		z.act.call()
+
+var models=[]
+var seen_at=[-1.0,-1.0,-1.0]
+# Reuse three jointed rigs. Their draw order here matters: the speaking sister
+# stands in front of the other two, behind the text box.
+func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
+	var d=models[i]
+	var gear=g.looks(i)
+	var up=int(g.S.party[i].eq[5][1])
+	var first=seen_at[i]<0 or t-seen_at[i]>.16
+	var change=d.wear!=gear or d.polish!=up
+	if first or change:
+		d.dress(i,gear,up)
+		d.snap_facing(dir)
+		d.last=null
+		d.cloth=Vector2.ZERO
+		d.hair=Vector2.ZERO
+		d.cloth_v=Vector2.ZERO
+		d.hair_v=Vector2.ZERO
+		if change and not first and g.scr.name=="hero" and not g.conf.reduce:
+			d.act("nod",1.2)
+	d.dir=dir
+	d.light=tint
+	d.advance(minf(t-seen_at[i],.04))
+	seen_at[i]=t
+	if g.talk.size()>0 and g.talk[g.talk_at][0]==str(i) and g.talk_t*42<g.talk[g.talk_at][1].length():
+		d.P[Doll.MOUTH]=.15+.63*absf(sin(g.talk_t*12.5))
+		d.P[Doll.HT]+=1.8*sin(g.talk_t*4.3)
+		d.P[Doll.NOD]+=2.5*sin(g.talk_t*6.3)
+	d.paint(self,Transform2D(0,Vector2.ONE*size,0,foot))
 func _ready():
+	for i in 3:
+		var d=Doll.new()
+		d.hide()
+		d.lively=false
+		d.set_process(false)
+		add_child(d)
+		models.append(d)
 	font=load("res://fonts/NotoSansHebrew-Bold.ttf")
 	font.fallbacks=[load("res://fonts/NotoSans-Bold.ttf")]
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -28,22 +129,35 @@ func _draw():
 	zones=[]
 	tip=null
 	g.paint(self)
+	var now=scope()
+	if now!=context:
+		context=now
+		focus_id=""
 	over=null
-	for i in range(zones.size()-1,-1,-1):
-		if zones[i].r.has_point(mouse):
-			over=zones[i].id
-			break
+	if g.scr.name!="" or (g.mode=="title" and g.scr.page==1):
+		var items=choices()
+		if not items.is_empty():
+			if focus_id=="" and g.scr.name=="ask":focus_id="a%d"%g.scr.safe_choice
+			var z=items[focus_index(items)]
+			focus_id=z.id
+			if keyboard:
+				over=focus_id
+				var border=z.r.grow(4)
+				card(border,Color.TRANSPARENT,Color("#fff3aa"),3,16)
+				if z.id in ["smusic","ssound"]:say("%d%%"%roundi(100*g.conf[z.id.substr(1)]),border.position+Vector2(48,24),18)
+	if over==null:
+		for i in range(zones.size()-1,-1,-1):
+			if zones[i].r.has_point(mouse):
+				over=zones[i].id
+				break
 	if tip:draw_tip()
 func press(p:Vector2)->bool:
-	mouse=p
+	pointer(p)
+	if scope()!=context:return true
 	for i in range(zones.size()-1,-1,-1):
 		var z=zones[i]
 		if z.r.has_point(p):
-			down_id=z.id
-			pulse[z.id]=t
-			if z.act.is_valid():
-				if z.get("snd","sfx_open")!="":g.sound(z.get("snd","sfx_open"),-8)
-				z.act.call()
+			invoke(z)
 			return true
 	return false
 func zone(id:String,r:Rect2,act:=Callable(),snd:="sfx_open"):zones.append({"id":id,"r":r,"act":act,"snd":snd})
@@ -147,10 +261,10 @@ func round_pic(tex:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 ## A sister's face, taken from the outfit she is really wearing.
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
 	draw_circle(at,rad+4,Color("#1a2452"))
-	var tex=K.pic("hd/%d_%d.webp"%[who,int(g.S.party[who].eq[1][0])])
+	var tex=K.pic("hd/%d_%d.webp"%[who,int(g.S.party[who].eq[0][0])])
 	var sz=tex.get_size()
-	var c=[Vector2(176,112),Vector2(176,124),Vector2(174,154)][who]
-	var h=86.0
+	var c=[Vector2(176,112),Vector2(176,124),Vector2(176,169)][who]
+	var h=68.0
 	draw_circle(at,rad,[Color("#2b4a8e"),Color("#7a2f64"),Color("#2f6b4a")][who])
 	round_pic(tex,at,rad,Rect2((c-Vector2(h,h))/sz,Vector2(h,h)*2/sz),Color(.5,.5,.6) if grey else Color.WHITE)
 	draw_arc(at,rad+1.5,0,TAU,48,Color("#ffe6a0") if on else Color("#c99a4a"),4.0 if on else 3.0,true)

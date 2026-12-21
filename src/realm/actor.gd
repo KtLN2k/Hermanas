@@ -14,7 +14,9 @@ var scale_to=.44
 var tex
 var walk
 var face=1.0           # 1 looks right
-var shown=1.0          # turns through 0 like a paper figure
+var shown=1.0
+var turn_weight=0.0
+var last_position=null
 var dirn="S"
 var step=0.0
 var walking=false
@@ -59,11 +61,18 @@ func act(n:String):
 	clip=n
 	ct=0
 func _process(dt):
+	if not is_visible_in_tree():
+		last_position=null
+		return
 	clock+=dt
 	ct+=dt
-	if walking:step+=dt
+	if walking and last_position!=null:
+		# Advance feet only for the portion of a step that cleared the terrain.
+		step+=minf(dt*2.3,position.distance_to(last_position)/85.0)
+	last_position=position
 	var want=-1.0 if face<0 else 1.0
-	shown=move_toward(shown,want,dt*7.5)
+	turn_weight=move_toward(turn_weight,1.0 if want!=shown else 0.0,dt*12.0)
+	if turn_weight>=1:shown=want
 	if gait=="fly":air=22+sin(clock*4+id)*9
 	elif gait=="hop" and walking:air=absf(sin(step*(9.0 if kind=="pet" else 7.0)))*(14.0 if kind=="pet" else 22.0)
 	elif gait!="jump":air=0
@@ -76,7 +85,7 @@ func _draw():
 	var s=1.0-clampf(air/160.0,0,.5)
 	draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),Rect2(-w*.62*s,-w*.2*s,w*1.24*s,w*.4*s),false,Color(.07,.04,.18,.6*modulate.a))
 func paint(b):
-	if walk and (walking or kind=="npc"):
+	if walk and (walking or (kind=="npc" and clip=="")):
 		var c=192.0
 		var s=scale_to*1.75
 		var f=int(step*8.0)%4 if walking else 0
@@ -86,7 +95,7 @@ func paint(b):
 ## The picture as a soft sheet of little squares, each pushed a bit: steps, breath, a turning head, a swishing tail.
 func puppet(b):
 	var z=tex.get_size()*scale_to
-	var flip=shown*(-1.0 if kind=="boss" else 1.0)
+	var flip=shown*(1.0-.18*turn_weight)*(-1.0 if kind=="boss" else 1.0)
 	var ph=step*(8.5 if kind=="npc" else 7.0)
 	var br=sin(clock*(2.0 if kind=="npc" else 2.8)+id)*(.012 if kind=="npc" else .028)
 	var lean=0.0
@@ -166,11 +175,11 @@ func puppet(b):
 			if x<cols and y<rows:
 				var i=y*(cols+1)+x
 				ids.append_array([i,i+1,i+cols+1,i+1,i+cols+2,i+cols+1])
-	if absf(flip)<.15:
-		for i in pts.size():pts[i].x=pts[i].x*.15/maxf(.01,absf(flip))*signf(flip if flip!=0 else 1.0)
 	RenderingServer.canvas_item_add_triangle_array(b.get_canvas_item(),ids,pts,PackedColorArray([Color.WHITE]),uv,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 func look(v:Vector2):
 	if absf(v.x)>2:face=signf(v.x)
+	if v.length_squared()<4:return
+	if absf(absf(v.x)-absf(v.y))<v.length()*.09:return
 	if absf(v.x)>absf(v.y):dirn="E" if v.x>0 else "W"
 	else:dirn="S" if v.y>0 else "N"
 func flash(d:=.25):
