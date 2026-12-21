@@ -253,7 +253,6 @@ func run():
 	await frames(8)
 	g.scr.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.save_path))
-	g.queue_free()
-	await frames(4)
+	await preload("res://tests/cleanup.gd").release_game(g)
 	print("JOURNEY ",count," checks, ",failures.size()," failures")
 	quit(0 if failures.is_empty() else 1)

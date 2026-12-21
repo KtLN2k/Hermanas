@@ -113,6 +113,5 @@ func run():
 	check(g.S.party[0].eq[5][1]==DB.MAX_UP and g.looks(1)[0]==6,"restore mixed equipment")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.save_path))
 	print("WARDROBE ",checks," checks, ",failures," failures")
-	g.queue_free()
-	await frames(2)
+	await preload("res://tests/cleanup.gd").release_game(g)
 	quit(0 if failures==0 else 1)

@@ -14,6 +14,22 @@ const REGION=["grove","garden","desert","coast","lanterns","peaks","ember","mine
 const REGION_NAME={"village":"כפר השקד","grove":"חורש הרימונים","garden":"גן הנחשים","desert":"מדבר השמש","coast":"חוף האלמוגים","lanterns":"יער הפנסים","peaks":"פסגות השלג","ember":"הר הגחלת","mines":"מכרות הדרקון","temple":"היכל הזמן"}
 const PIN={"village":[620,400],"grove":[850,410],"garden":[1030,340],"desert":[350,390],"coast":[620,560],"lanterns":[640,240],"peaks":[540,110],"ember":[840,130],"mines":[1010,200],"temple":[1150,70]}
 const MAX_UP=5
+const DIFFICULTY=["סיפור","הרפתקה","אתגר"]
+const RULES=["פגיעות חלשות יותר וחלון תזמון רחב","הקושי עולה בהדרגה. מהמדבר כדאי להתכונן למתקפה טעונה","שומרים מסוכנים יותר וחלון תזמון קצר. חולשה והגנה חשובות במיוחד"]
+# Two tempering stars count like a newer set against a keeper's armour.
+static func weapon_grade(weapon:Array)->int:
+	return tier_of(int(weapon[0]))+int(weapon[1])/2
+static func armour(tier:int,weapon:Array)->int:
+	if tier<3:return 0
+	return 12*clampi(tier-weapon_grade(weapon),0,3)
+# Scale from the region, never from the party or their inventory.
+static func pressure(tier:float,boss:bool,level:int)->Vector2:
+	if level==0:return Vector2.ONE
+	var late=clampf((floorf(tier)-1.0)/7.0,0,1)
+	var hard=1.0 if level==2 else 0.0
+	var hp=1.0+late*(.14 if boss else .05)+hard*.12
+	var attack=1.0+late*(.32 if boss else .09)+hard*(.13+.06*late)
+	return Vector2(hp,attack)
 static func tier_of(s:int)->int:return TIER.find(s)
 static func place_tier(map:String)->int:return maxi(0,REGION.find(map.trim_prefix("lair_")))
 
@@ -88,7 +104,16 @@ static func gear_name(who:int,slot:int,set_:int)->String:return (WEAPON[who] if 
 static func gear_icon(who:int,slot:int,set_:int)->String:return A+"gear/%d_%d_%d.webp"%[who,set_,slot]
 static func upgrade_cost(set_:int,up:int)->Dictionary:
 	var t=tier_of(set_)
-	return {"coins":int((30+34*t)*(up+1)),"ore":1+up/2+t/3,"iron":1+up}
+	return {"coins":int((30+34*t)*(up+1)),"ore":1+up/2+t/3,"iron":1+up,"feathers":maxi(0,up-2) if t>=3 else 0}
+# One previous region still pays in full. Old encounters stay useful for materials.
+static func rewards(tier:float,seals:int,boss:bool,count:int)->Dictionary:
+	var t=int(tier)
+	var late=clampf((t-1)/7.0,0,1)
+	var gap=0 if boss else maxi(0,seals-t-1)
+	var xp_scale=(1.0-.16*late)*maxf(.35,1.0-gap*.22)
+	var gold_scale=(1.0-.18*late)*maxf(.5,1.0-gap*.16)
+	var s=foe_stats(tier)
+	return {"xp":roundi(s.xp*(8 if boss else count)*xp_scale),"coins":s.coins*((9 if t<2 else 6) if boss else count)*gold_scale}
 
 # ------------------------------------------------------------------ goods
 # id: [name, words, kind, price, {effects}]
@@ -101,7 +126,7 @@ const ITEM={
 "b22":["שעון חול","מעכב את כל היצורים בקרב.","use",80,{"delay":1}],"b23":["מנורת פלא","מחזירה את האחיות לכפר ברגע.","field",60,{"home":1}],
 "b8":["מפתח כסף","פותח תיבת דרקון.","key",120,{}],"b9":["מפתח מכונף","פותח תיבת רקיע.","key",260,{}],"b18":["מפת אוצר","מראה את כל התיבות באזור.","field",70,{"reveal":1}],
 "b10":["גביש סגול","סוחרים משלמים עליו יפה.","mat",42,{}],"b11":["עפרת ספיר","הנפח צריך אותה לשדרוגים.","mat",26,{}],"b24":["עצי הסקה","בשביל התנור של האופה.","mat",8,{}],"b25":["מטיל ברזל","הנפח צריך אותו לשדרוגים.","mat",18,{}],
-"b26":["גליל עור","עור חזק ונקי.","mat",16,{}],"b27":["גליל חוטים","חוט זהב דק.","mat",14,{}],"b28":["נוצת אש","עדיין חמימה.","mat",58,{}],"b29":["מרווה","ריח של גבעות אחרי גשם.","mat",10,{}],
+"b26":["גליל עור","עור חזק ונקי.","mat",16,{}],"b27":["גליל חוטים","חוט זהב דק.","mat",14,{}],"b28":["נוצת אש","לחישול מתקדם. חפשו גריפונים בחוף ודרקוני גחלת בהר.","mat",58,{}],"b29":["מרווה","ריח של גבעות אחרי גשם.","mat",10,{}],
 "b30":["מגן ישן","אספנים אוהבים אותו.","mat",90,{}],"b31":["חרב טקסית","לא חדה, אבל יפה.","mat",110,{}],"b32":["גרזן גביש","כבד ונוצץ.","mat",130,{}],"b33":["עוד","המיתרים עוד מכוונים.","mat",150,{}],"b34":["נבל","נבל קטן מעץ שקד.","mat",170,{}],"b35":["ביצת דרקון","משהו זז בפנים.","mat",320,{}],
 "a0":["ספר קסמים ישן","כתב יד של קוסמת.","mat",60,{}],"a4":["פגיונות אימון","קהים לגמרי.","mat",45,{}],"a8":["קשת עץ","קשת של מתחילות.","mat",45,{}],"a11":["אשפת חצים","תפורה ביד.","mat",55,{}],"a3":["גלימת כוכבים","גלימה מתערוכה.","mat",140,{}],"a7":["ברדס ארגמן","ברדס של להקת נודדים.","mat",120,{}],
 "a13":["טבעת ורד","כוח +5","ring",140,{"atk":5}],"c0":["טבעת ספיר","מאנה +18","ring",150,{"mp":18}],"c1":["טבעת להבה","כוח +10","ring",420,{"atk":10}],"c2":["טבעת שריג","חיים +55","ring",300,{"hp":55}],"c3":["טבעת סהר","פגיעה מדויקת +7%","ring",520,{"crit":.07}],"c4":["טבעת כפור","הגנה +12","ring",560,{"def":12}],
@@ -119,7 +144,7 @@ static func item_tint(id:String)->Color:
 const SHOP={
 "food":["מאפיית החלות","ריח של חלה? זה התנור שלי. קחו משהו לדרך!",["b16","b15","b14","b4","b13","b12"],1],
 "potion":["בית המרקחת","כל שיקוי כאן מבושל לאט ובאהבה.",["b0","b1","b2","b4","b5","b22","b3"],12],
-"smith":["נפחיית הגחלת","נשק טוב מחזיקים נכון. בואו תרגישו אותו ביד.",[],2],
+"smith":["נפחיית הגחלת","כל שני כוכבי חישול בנשק עוזרים לחדור עוד שכבה בשריון השומרים.",[],2],
 "market":["אוהל השוק","הכול מוצע כאן, והכול נקנה כאן!",["b8","b9","b18","b23","b25","b11","b26","b27","a14","c18"],9],
 "jewel":["צורפת אבני החן","לכל אבן יש אופי. איזו מהן קוראת לכן?",["a13","c0","c2","c1","c3","c4","a12","a15","c5","c6","c7","c8","c10","c11","c12","c13","c14","c15","c16","c17","c19","c9"],5],
 "fish":["דוכן הדייג","הדג של הבוקר, המרק של הערב.",["b17","b0","b1","b22"],8],

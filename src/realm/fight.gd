@@ -44,6 +44,9 @@ var last_hero=-1
 var last_perfect=false
 var sim=false
 var turn_count=0
+var difficulty=1
+var charge={}
+
 func clear():
 	token+=1
 	for c in get_children():c.queue_free()
@@ -57,6 +60,8 @@ func clear():
 func begin(s:Dictionary,pic:Texture2D):
 	clear()
 	spec=s
+	difficulty=g.difficulty()
+	charge.clear()
 	var me=token
 	zoom=1.0
 	eye=Vector2(720,405)
@@ -97,6 +102,7 @@ func begin(s:Dictionary,pic:Texture2D):
 		var h=g.S.party[i]
 		units.append({"side":0,"who":i,"name":DB.SIS[i],"node":d,"home":HOME[i],"hp":float(h.hp),"max":float(st.hp),"mp":float(h.mp),"mmax":float(st.mp),"atk":st.atk,"def":st.def,"spd":st.spd,"crit":st.crit,"stats":st,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"tall":226.0})
 	var boss=spec.has("boss")
+	var scale_foe=DB.pressure(spec.tier,boss,difficulty)
 	for i in spec.foes.size():
 		var id=spec.foes[i]
 		var row=DB.BOSS[id] if boss else DB.FOE[id]
@@ -108,8 +114,8 @@ func begin(s:Dictionary,pic:Texture2D):
 		a.position=den-Vector2(600,0)
 		a.face=1
 		cast.add_child(a)
-		var hp=s2.hp*(8.0-.36*spec.tier if boss else randf_range(.92,1.08)*(1.22 if row[-1]=="stomp" else 1.0))
-		units.append({"side":1,"id":id,"boss":boss,"name":row[0],"node":a,"home":den,"hp":hp,"max":hp,"mp":0.0,"mmax":1.0,"atk":s2.atk*(1.2 if boss else 1.0),"def":s2.def*(1.25 if boss else 1.0),"spd":s2.spd*(1.55 if boss else randf_range(.9,1.12)),"crit":.05,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"weak":row[1],"tough":row[2],"known":int(g.S.kind.get(str(id),0))>0,"trick":row[5],"turns":0,"tall":370.0 if boss else 190.0})
+		var hp=s2.hp*scale_foe.x*(8.0-.36*spec.tier if boss else randf_range(.92,1.08)*(1.22 if row[-1]=="stomp" else 1.0))
+		units.append({"side":1,"id":id,"boss":boss,"name":row[0],"node":a,"home":den,"hp":hp,"max":hp,"mp":0.0,"mmax":1.0,"atk":s2.atk*scale_foe.y*(1.2 if boss else 1.0),"def":s2.def*(1.25 if boss else 1.0),"spd":s2.spd*(1.55 if boss else randf_range(.9,1.12)),"crit":.05,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"weak":row[1],"tough":row[2],"known":int(g.S.kind.get(str(id),0))>0,"trick":row[5],"turns":0,"tall":370.0 if boss else 190.0})
 	for u in units:
 		u.next=randf_range(.2,1.0)*100.0/u.spd
 		if u.side==0 and spec.first==1:u.next*=.1
@@ -144,7 +150,7 @@ func shout(s:String,icon:String):call=[s,1.7,icon]
 func eff(u,k:String)->float:
 	var v=u[k]
 	match k:
-		"atk":v*=(1.35 if u.st.has("might") else 1.0)*(.7 if u.st.has("weak") else 1.0)
+		"atk":v*=(1.35 if u.st.has("might") else 1.0)*(.7 if u.st.has("weak") else 1.0)*(1.0+u.get("fury",0)*.01)
 		"def":v*=(1.6 if u.st.has("guard") else 1.0)*(.6 if u.st.has("mark") else 1.0)
 		"spd":v*=(1.4 if u.st.has("haste") else 1.0)*(.65 if u.st.has("slow") else 1.0)
 	return v
@@ -248,6 +254,9 @@ func think(u)->Dictionary:
 	return best if score>1.2 else {"k":"hit","to":f[0]}
 # ------------------------------------------------------------------ what a sister does
 func do(u,a:Dictionary,me):
+	if not charge.is_empty():
+		charge.skill_turn=turn_count if a.k=="skill" else -1
+		if a.k=="guard":charge.braced=true
 	if a.k in ["hit","skill"] and a.get("to") and a.to.hp<=0 and a.to.side==1 and alive(1).size()>0:a.to=alive(1)[0]
 	match a.k:
 		"hit":await plain(u,a.to,me)
@@ -353,7 +362,7 @@ func tap():
 		return
 	if ring.has("t") and ring.hit<0:
 		var left=ring.s-ring.t
-		var k=1.5 if g.conf.ease else 1.0
+		var k=[1.5,1.0,.82][difficulty]
 		ring.hit=2 if left<.13*k else 1 if left<.3*k else 0
 		if ring.hit==0:g.sound("sfx_open",-14)
 	elif menu in ["skill","item"]:back()
@@ -708,6 +717,9 @@ func together(_u,me):
 	look(Vector2(720,405),1.0)
 	for h in alive(0):rest(h)
 # ------------------------------------------------------------------ hits and healing
+func resistance(who:int)->int:
+	if difficulty==0 or not spec.has("boss"):return 0
+	return DB.armour(int(spec.tier),g.S.party[who].eq[5])
 func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 	if v.hp<=0:return 0.0
 	if v.side==0 and randf()<v.stats.dodge+(.35 if v.st.has("dodge") else 0.0):
@@ -723,6 +735,10 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 			a.st.erase("veil")
 			a.node.light.a=1.0
 		var soft=1.0
+		if v.boss:
+			if not charge.is_empty():counter_charge(v,el,q)
+			if el!=v.weak and not e.has("pierce") and not v.st.has("mark"):
+				d*=1.0-resistance(a.who)*.01
 		if el==v.weak:
 			soft=1.5
 			if not v.known:v.known=true
@@ -731,7 +747,9 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 		if soft>1 and not words.any(func(w):return w.s=="נקודת חולשה!" and w.t<.9):number_at(mid(v)+Vector2(0,-v.tall*.5-70),"נקודת חולשה!",Color("#ffcf68"),24)
 	else:
 		d*=[1.0,.62,.34-.1*minf(1,v.stats.block)][q]
-		if g.conf.ease:d*=.6
+		if difficulty==0:d*=.6
+		# A full party at the regional baseline can survive one missed charge.
+		if a.get("discharging",false):d=minf(d,v.max*.86)
 		if g.S.flags.get("bless",0)>0:d*=.97
 	d=maxf(1,d)
 	if v.shield>0:
@@ -753,7 +771,8 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 				v.st[k]=e[k]
 				number(v,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),24)
 		if e.has("delay"):v.next+=45.0/eff(v,"spd")*(.5 if v.boss else 1.0)
-		if e.has("steal"):
+		if e.has("steal") and not v.get("robbed",false):
+			v["robbed"]=true
 			var c=int(6+6*spec.tier+randi()%8)
 			g.S.coins+=c
 			number_at(mid(v)+Vector2(60,-40),"+%d מטבעות"%c,Color("#ffe07a"),24)
@@ -819,17 +838,78 @@ func foe_turn(u,me):
 		var trick=u.turns%3==0 and u.trick!=""
 		if trick:shout(row[4],"")
 		await foe_hit(u,[v],row[3],1.35 if trick else 1.0,u.trick if trick else "",row[7]!="fly" or not trick,me)
+## A wind-up stays on screen through target and skill selection. Count decisions,
+## not individual hits, so a pair of daggers cannot double a single timing input.
+func arm_charge(u):
+	# A soft limit on stalling the final three fights on Challenge. Count
+	# wind-ups, even interrupted ones. Only this keeper gets the bonus.
+	if difficulty==2 and spec.tier>=6 and u.has("prepare_at"):
+		u["fury"]=mini(45,u.get("fury",0)+15)
+	charge={"skill_turn":-1,"last":-1,"precise":0,"broken":false,"braced":false}
+	# At least one non-incapacitated sister gets a turn before the blow.
+	var next_hero=INF
+	for h in alive(0):
+		var skip=maxi(int(h.st.get("sleep",0)),int(h.st.get("stun",0)))
+		next_hero=minf(next_hero,h.next+skip*100.0/eff(h,"spd"))
+	if next_hero<INF:u.next=maxf(u.next,next_hero+.05-100.0/eff(u,"spd"))
+	shout("השומר טוען מתקפה קבוצתית","")
+func needs_timing()->bool:return difficulty==2 and spec.tier>=4
+func counter_charge(v,element:String,timing:int):
+	if charge.broken:return
+	if timing==2 and charge.last!=turn_count:
+		charge.last=turn_count
+		charge.precise+=1
+	if charge.precise>=2 or (charge.skill_turn==turn_count and element==v.weak and (timing>0 or not needs_timing())):
+		charge.broken=true
+		number_at(mid(v)+Vector2.UP*150,"הטעינה נשברה!",Color("#9bffbd"),28)
+		g.sound("sfx_perfect",-6)
+func charged_power()->float:
+	if charge.broken:return 0.0
+	var power=1.48+.108*floorf(spec.tier)+(.17 if difficulty==2 else 0.0)
+	if not charge.braced:return power
+	return power*(.65 if needs_timing() else .4)
 func boss_turn(u,v,me):
 	var row=DB.BOSS[u.id]
 	var mad=u.hp<u.max*.5
 	if mad and not u.get("mad",false):
 		u["mad"]=true
 		u.atk*=1.14
-		shout("%s מתעורר!"%row[0] if not u.id in [2,6] else "%s מתעוררת!"%row[0],"")
+		if difficulty==2 and spec.tier>=4:shout("חצי חיים! התקפות רחבות בין הטעינות","")
+		else:shout("%s מתעורר!"%row[0] if not u.id in [2,6] else "%s מתעוררת!"%row[0],"")
 		FX.play(sky,"foe_%d"%row[3][0],mid(u),{"size":520,"fps":18*pace()})
 		shake=16
 		await wait(.9)
 		if me!=token:return
+	if difficulty>0 and spec.tier>=2:
+		if not charge.is_empty():
+			var power=charged_power()
+			var protected_party=charge.braced
+			charge.clear()
+			if power==0:
+				shout("המתקפה נעצרה","")
+				await wait(.65)
+			else:
+				shout(row[4][1],"")
+				u["discharging"]=true
+				await foe_hit(u,alive(0),row[3][1],power,"" if protected_party else row[5],false,me)
+				u["discharging"]=false
+			return
+		var period=3 if mad or spec.tier>=6 or difficulty==2 else 4
+		if u.turns>=2 and u.turns>=u.get("prepare_at",2):
+			await foe_hit(u,[v],row[3][0],.9,"",true,me)
+			if me==token and not alive(0).is_empty():
+				arm_charge(u)
+				u["prepare_at"]=u.turns+period
+		elif difficulty==2 and spec.tier>=4 and mad:
+			# Below half life the last keepers sweep the party between charges.
+			# No control effect here: players still need a chance to counter.
+			shout(row[4][0],"")
+			await foe_hit(u,alive(0),row[3][0],1.10,"",false,me)
+		elif u.turns%2==0:
+			shout(row[4][0],"")
+			await foe_hit(u,[v],row[3][0],1.3,row[5],false,me)
+		else:await foe_hit(u,[v],row[3][0],1.0,"",true,me)
+		return
 	if u.turns%4==0 or mad and u.turns%3==0:
 		shout(row[4][1],"")
 		await foe_hit(u,alive(0),row[3][1],.92,row[5] if randf()<.5 else "",false,me)
@@ -912,19 +992,20 @@ func lose(me):
 func win(me):
 	over="won"
 	keep()
-	var s=DB.foe_stats(spec.tier)
 	var boss=spec.has("boss")
-	var n=spec.foes.size()
-	var xp=int(s.xp*(8 if boss else n))
-	var gold=int(s.coins*(9 if boss else n)*(1+g.sum("coins"))*randf_range(.9,1.15))
+	var base=DB.rewards(spec.tier,int(g.S.seals),boss,spec.foes.size())
+	var xp=base.xp
+	var gold=int(base.coins*(1+g.sum("coins"))*randf_range(.9,1.15))
 	var loot={}
 	for id in spec.foes:
 		if boss:
 			loot["b10"]=2
 			loot["b11"]=3
+			if spec.tier>=2:loot["b28"]=1
 		elif randf()<.5+g.sum("luck"):
 			var k=DB.FOE[id][6].pick_random()
 			loot[k]=loot.get(k,0)+1
+	if not boss:g.track_feather(spec.foes,loot)
 	var gear=[]
 	if not boss and randf()<.08+g.sum("luck")*.2:
 		var set_=DB.TIER[mini(9,int(spec.tier)+1)]
@@ -1085,6 +1166,15 @@ func paint(u):
 			u.draw_circle(p+Vector2(-w*.5-16,0),10,Color("#0a1136"))
 			u.draw_circle(p+Vector2(-w*.5-16,0),7,Color(DB.EL_TINT[v.weak]))
 		tricks(u,v,p+Vector2(w*.5,22),1)
+		if v.boss and not charge.is_empty():
+			var tint=Color("#9be57c") if charge.broken else Color("#9fc4e8") if charge.braced else Color("#ffb079")
+			var title="הטעינה נשברה" if charge.broken else "הגנה קבוצתית פעילה" if charge.braced else "בתור הבא  ·  "+DB.BOSS[v.id][4][1]
+			var counter="כוח %s"%DB.EL_NAME[v.weak]+(" בתזמון טוב" if needs_timing() else "")
+			var hint="השומר יאבד את התור הבא" if charge.broken else counter+(" או פגיעה מושלמת נוספת" if charge.precise else " או שתי פגיעות מושלמות")
+			if not charge.broken and not charge.braced:hint+="  ·  הגנה קבוצתית "+("35%" if needs_timing() else "60%")
+			u.card(Rect2(46,202,508,76),Color(.04,.055,.17,.93),tint,2,14)
+			u.say(title,Vector2(300,224),21,tint,0,476)
+			u.say(hint,Vector2(300,253),18,PALE,0,478)
 	for v in units:
 		var sel=menu in ["foe","ally"] and v in list
 		if not sel:continue
@@ -1122,7 +1212,14 @@ func paint(u):
 		u.nine("pill",r,a)
 		if call[2]!="":u.pic(call[2],u.square(Vector2(r.end.x-58,r.get_center().y),56),Color(1,1,1,a))
 		u.say(call[0],r.get_center()-Vector2(26 if call[2]!="" else 0,0),32,Color(1,.93,.7,a))
-	if menu!="" and now!=null:commands(u,list,pick)
+	if menu!="" and now!=null:
+		commands(u,list,pick)
+		var block=resistance(now.who)
+		if block>0 and not alive(1).is_empty() and not alive(1)[0].st.has("mark"):
+			var el=DB.EL_NAME[DB.BOSS[spec.boss][1]]
+			u.card(Rect2(46,285,508,60),Color(.04,.055,.17,.9),Color("#9fc4e8"),1,12)
+			u.say("שריון השומר סופג %d%% מול הנשק של %s"%[block,now.name],Vector2(300,303),18,GOLD,0,470)
+			u.say("כוח %s, סימון או חדירה עוקפים את השריון"%el,Vector2(300,328),17,PALE,0,470)
 	u.slot("auto",Rect2(22,20,58,58),"loot/b22.webp",Color("#ffd65c") if auto else Color("#6a7098"),func():
 		auto=not auto
 		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","האחיות יחליטו לבד. לחיצה נוספת מחזירה לך את השליטה."]})
@@ -1133,6 +1230,7 @@ func tricks(u,v,at:Vector2,side:int):
 	if v.shield>0:
 		var s="מגן %d"%int(v.shield)
 		x=chip(u,s,Color("#6fb8ff"),Vector2(x,at.y),side)
+	if v.get("fury",0)>0:x=chip(u,"זעם +%d%%"%v.fury,Color("#ff865c"),Vector2(x,at.y),side)
 	for k in v.st:x=chip(u,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),Vector2(x,at.y),side)
 func chip(u,s:String,c:Color,at:Vector2,side:int)->float:
 	var w=u.width(s,13)+14
@@ -1201,6 +1299,9 @@ func commands(u,list:Array,pick):
 		if u.hot(id):show=x
 		if menu=="skill":
 			var ok=DB.SKILL[who][x][3]<=now.mp
+			var skill=DB.SKILL[who][x]
+			var counter=not charge.is_empty() and not charge.broken and skill[2]=="hit" and skill[8]==DB.BOSS[spec.boss][1]
+			if ok and counter:u.card(c.grow(4),Color.TRANSPARENT,Color("#9be57c"),3,13)
 			u.slot(id,c,"",Color(DB.EL_TINT[DB.SKILL[who][x][8]]),func():choose(x),{"sel":cursor==i and u.over==null})
 			u.pic("skill/%d_%d.webp"%[who,x],c.grow(-2),Color.WHITE if ok else Color(.4,.42,.55))
 			u.card(Rect2(c.position.x+4,c.end.y-21,30,18),Color("#0d1c4e"),Color("#6fb8ff"),1,8)

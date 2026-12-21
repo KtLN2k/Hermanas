@@ -12,7 +12,7 @@ const Weather=preload("res://src/realm/weather.gd")
 const Cover=preload("res://src/realm/cover.gd")
 var save_path="user://hermanas-v3.json"
 var S={}
-var conf={"music":.8,"sound":.9,"reduce":false,"ease":false,"full":false,"slot":0}
+var conf={"music":.8,"sound":.9,"reduce":false,"ease":false,"hard":false,"full":false,"slot":0}
 var world
 var fight
 var ui
@@ -44,6 +44,12 @@ var air_player                  # the sound of the place under the music
 var air_name=""
 var intro=0.0
 var shut=false
+# Keep the existing "ease" preference on machines with an older configuration.
+func difficulty()->int:return 0 if conf.ease else 2 if conf.hard else 1
+func set_difficulty(level:int):
+	conf.ease=level==0
+	conf.hard=level==2
+	store_conf()
 func fresh()->Dictionary:
 	var party=[]
 	for i in 3:
@@ -533,7 +539,7 @@ func add(idn:String,n:=1):
 func spend(idn:String,n:=1):
 	S.bag[idn]=int(S.bag.get(idn,0))-n
 	if S.bag[idn]<=0:S.bag.erase(idn)
-func gift(d:Dictionary,title_:String,gear:=[],then:=Callable()):
+func grant(d:Dictionary,gear:Array)->Array:
 	var rows_=[]
 	for k in d:
 		if d[k]<1:continue
@@ -542,6 +548,9 @@ func gift(d:Dictionary,title_:String,gear:=[],then:=Callable()):
 	for q in gear:
 		S.gear.append([q[0],q[1],q[2],0])
 		rows_.append([DB.gear_icon(q[0],q[2],q[1]),DB.gear_name(q[0],q[2],q[1]),Color(DB.RARITY[DB.tier_of(q[1])]),1])
+	return rows_
+func gift(d:Dictionary,title_:String,gear:=[],then:=Callable()):
+	var rows_=grant(d,gear)
 	if d.get("b6",0)>0:sound("sfx_coin",-4)
 	show_found(title_,rows_,then)
 	# Only a lone, unconditional find can interrupt the journey for a fitting.
@@ -676,6 +685,8 @@ func learn(i:int,k:int):
 	S.party[i].sk[str(k)]=rank(i,k)+1
 	sound("sfx_magic")
 	toast("%s למדה: %s, דרגה %d"%[DB.SIS[i],DB.SKILL[i][k][0],rank(i,k)],"skill/%d_%d.webp"%[i,k])
+func can_pay(cost:Dictionary)->bool:
+	return int(S.coins)>=cost.coins and int(S.bag.get("b11",0))>=cost.ore and int(S.bag.get("b25",0))>=cost.iron and int(S.bag.get("b28",0))>=cost.feathers
 ## Revalidate on the button press, including the quoted level. Two quick presses
 ## before the next redraw cannot charge twice for the same improvement.
 func upgrade(i:int,slot:int,set_id:int,level:int)->bool:
@@ -683,10 +694,11 @@ func upgrade(i:int,slot:int,set_id:int,level:int)->bool:
 	var e=S.party[i].eq[slot]
 	if int(e[0])!=set_id or int(e[1])!=level:return false
 	var cost=DB.upgrade_cost(set_id,level)
-	if int(S.coins)<cost.coins or int(S.bag.get("b11",0))<cost.ore or int(S.bag.get("b25",0))<cost.iron:return false
+	if not can_pay(cost):return false
 	S.coins-=cost.coins
 	spend("b11",cost.ore)
 	spend("b25",cost.iron)
+	if cost.feathers:spend("b28",cost.feathers)
 	e[1]=level+1
 	if slot==5 and mode=="field" and int(S.lead)==i:world.lead().polish=level+1
 	sound("sfx_forge")
@@ -818,27 +830,51 @@ func fight_over(win:bool,spec:Dictionary,fled:=false):
 	veil_to=0
 	busy=false
 	S.at=[world.here().x,world.here().y] if win else S.at
+	if win and spec.has("boss"):
+		boss_calmed(spec.boss)
+		return
 	store()
-	if win and spec.has("boss"):boss_calmed(spec.boss)
-	elif not win and not fled:say([["lily","ששש. זה היה רק חלום רע. החזרתי אתכן למקום בטוח לנוח."],["1","הפעם אני הולכת ראשונה."]])
+	if not win and not fled:say([["lily","ששש. זה היה רק חלום רע. החזרתי אתכן למקום בטוח לנוח."],["1","הפעם אני הולכת ראשונה."]])
 func boss_meet(b):
 	if locked():return
 	world.path=[]
 	for d in world.dolls:d.dir=4
-	speak("pre%d"%b.id,func():begin({"foes":[b.id],"boss":b.id,"tier":DB.place_tier(S.map)+.25,"first":0,"arena":S.map}))
+	var t=DB.place_tier(S.map)
+	var lines=DB.STORY["pre%d"%b.id].duplicate()
+	if t>=2:
+		lines.append(["lily","הנשק מהחותם יגיע ל%s. הנפח יוכל להכין את השניים האחרים."%DB.SIS[int(S.lead)]])
+		if difficulty()>0:
+			var weakness=DB.EL_NAME[DB.BOSS[b.id][1]]+(" בתזמון טוב" if difficulty()==2 and t>=4 else "")
+			lines.append(["1","כשהשומר טוען מתקפה, נשתמש בכוח %s או נפגע פעמיים בתזמון מושלם. אם לא נספיק, אחת מאיתנו תוכל להגן על כולן."%weakness])
+			if difficulty()==2 and t>=6:
+				lines.append(["2","מהטעינה השנייה ואילך כוח ההתקפה שלו עולה ב־15% בכל טעינה, עד 45%. נשמור את כוח האחיות לרגע הנכון."])
+	say(lines,func():begin({"foes":[b.id],"boss":b.id,"tier":t+.25,"first":0,"arena":S.map}))
+func keeper_weapons(t:int)->Array:
+	var gear=[]
+	var set_=DB.TIER[t+1]
+	for i in 3:
+		if t>=2 and i!=int(S.lead):continue
+		if not has_gear(i,set_,5):gear.append([i,set_,5])
+	return gear
+# A feather is guaranteed within four wins against griffins or ember dragons.
+# Natural drops reset the counter, which persists through saves and travel.
+func track_feather(foes:Array,loot:Dictionary):
+	if not (4 in foes or 6 in foes):return
+	var misses=int(S.flags.get("feather_misses",0))+1
+	if misses>=4 and not loot.has("b28"):loot["b28"]=1
+	S.flags["feather_misses"]=0 if loot.has("b28") else misses
 func boss_calmed(b:int):
+	if world.flag("boss"):return
 	world.set_flag("boss")
 	S.seals=int(S.seals)+1
 	for h in S.party:h.pts=int(h.pts)+1
 	var t=DB.place_tier(S.map)
-	var set_=DB.TIER[t+1]
+	# Save the unlock and the items together, even when the dialogue is interrupted.
+	var rows=grant({"b6":150+90*t,"b5":1},keeper_weapons(t))
 	store()
 	world.open(S.map,"",Vector2(S.at[0],S.at[1]))
 	sound("victory")
-	var gear=[]
-	for i in 3:if not has_gear(i,set_,5):gear.append([i,set_,5])
-	speak("post%d"%b,func():gift({"b6":150+120*t,"b5":1},"חותם כוכב %d מתוך 9"%int(S.seals),gear,func():
-		store()
+	speak("post%d"%b,func():show_found("חותם כוכב %d מתוך 9"%int(S.seals),rows,func():
 		if b==8:travel("bedroom","")))
 func note_foe(k:int):
 	S.kind[str(k)]=int(S.kind.get(str(k),0))+1

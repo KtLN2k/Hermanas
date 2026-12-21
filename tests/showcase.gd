@@ -29,6 +29,7 @@ func run():
 	root.add_child(g)
 	seed(32257)
 	g.conf.ease=false
+	g.conf.hard=false
 	g.conf.reduce=false
 	g.mode="field"
 	g.S=g.fresh()
@@ -161,6 +162,5 @@ func run():
 	check(int(state.party[0].eq[5][1])==1 and int(state.party[0].sk["11"])==1,"save")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.save_path))
 	print("SHOWCASE ",passed," frames ",t)
-	g.queue_free()
-	await process_frame
+	await preload("res://tests/cleanup.gd").release_game(g)
 	quit(0 if passed else 1)

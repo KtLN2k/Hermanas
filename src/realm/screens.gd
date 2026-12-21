@@ -968,13 +968,15 @@ func wares()->Array:
 			var set_=DB.TIER[t]
 			for i in 3:
 				for k in ([5] if arg=="smith" else [0,1,2,3,4]):
-					if g.has_gear(i,set_,k) or seals-t>1:continue
+					if g.has_gear(i,set_,k) or (arg!="smith" and seals-t>1):continue
 					out.append({"k":"gear","who":i,"slot":k,"set":set_,"up":0,"icon":DB.gear_icon(i,k,set_),"tint":Color(DB.RARITY[t]),"name":DB.gear_name(i,k,set_),"sub":"%s, ל%s"%[DB.RARITY_NAME[t],DB.SIS[i]],"price":DB.gear_price(k,set_)})
 	for id in DB.SHOP[arg][2]+(["b25","b11"] if arg=="smith" else []):
 		var d=DB.ITEM[id]
 		if d[2] in DB.ACC and d[3]>220+170*seals:continue
 		out.append({"k":"item","id":id,"icon":DB.item_icon(id),"tint":DB.item_tint(id),"name":d[0],"sub":d[1],"price":d[3],"have":int(g.S.bag.get(id,0))})
 	return out
+func surplus()->Array:
+	return goods(2).filter(func(q):return not q.id in ["b11","b25","b28"])
 func shop(u):
 	var sh=DB.SHOP[arg]
 	u.window(Rect2(60,60,1320,700),sh[0])
@@ -994,11 +996,11 @@ func shop(u):
 	if pick<0 and list.size()>0:pick=0
 	grid(u,list,Rect2(818,170,522,560),5,96,10)
 	if tab==1:
-		var junk=goods(2)
+		var junk=surplus()
 		var total=0
 		for q in junk:total+=q.price*q.n
-		if total>0:u.button("junk",Rect2(96,100,316,50),"למכור את כל הסחורה: %d"%total,func():ask("למכור את כל הסחורה והחומרים ב־%d מטבעות?"%total,[["למכור",func():
-			for q in goods(2):g.spend(q.id,q.n)
+		if total>0:u.button("junk",Rect2(96,100,316,50),"למכור עודפים ב־%d"%total,func():ask("למכור עודפים ב־%d מטבעות? עפרה, ברזל ונוצות אש יישארו בתיק."%total,[["למכור",func():
+			for q in surplus():g.spend(q.id,q.n)
 			g.S.coins+=total
 			g.sound("sfx_coin")
 			g.toast("התיק קל יותר, והארנק כבד יותר: +%d"%total,"loot/b7.webp")
@@ -1046,10 +1048,15 @@ func buy(q):
 		g.toast("%s ×%d"%[q.name,count],q.icon)
 	count=1
 func sell(q):
+	if count<1:return
 	if q.k=="gear":
+		if q.at<0 or q.at>=g.S.gear.size():return
+		var e=g.S.gear[q.at]
+		if [int(e[0]),int(e[1]),int(e[2]),int(e[3])]!=[q.who,q.set,q.slot,q.up]:return
 		g.S.gear.remove_at(q.at)
 		g.S.coins+=q.price
 	else:
+		if int(g.S.bag.get(q.id,0))<count:return
 		g.spend(q.id,count)
 		g.S.coins+=q.price*count
 	g.sound("sfx_coin")
@@ -1082,12 +1089,20 @@ func forge(u):
 		u.say(("%.1f%%  ←  %.1f%%"%[a[k]*100,b[k]*100]) if k=="crit" else "%d  ←  %d"%[int(a[k]),int(b[k])],Vector2(r.position.x+70,y),20,GOOD,-1)
 		y+=32
 	var cost=DB.upgrade_cost(int(e[0]),up)
-	var ok=int(g.S.coins)>=cost.coins and int(g.S.bag.get("b11",0))>=cost.ore and int(g.S.bag.get("b25",0))>=cost.iron
-	var x=c+150
-	for q in [["loot/b6.webp",cost.coins,int(g.S.coins)],["loot/b11.webp",cost.ore,int(g.S.bag.get("b11",0))],["loot/b25.webp",cost.iron,int(g.S.bag.get("b25",0))]]:
-		u.pic(q[0],u.square(Vector2(x,r.end.y-136),50))
-		u.say("%d/%d"%[mini(q[2],q[1]),q[1]] if q[1]<100 else str(q[1]),Vector2(x,r.end.y-100),18,GOOD if q[2]>=q[1] else BAD)
-		x-=150
+	var ok=g.can_pay(cost)
+	var materials=[["b6",cost.coins,int(g.S.coins)],["b11",cost.ore,int(g.S.bag.get("b11",0))],["b25",cost.iron,int(g.S.bag.get("b25",0))]]
+	if cost.feathers:
+		materials.append(["b28",cost.feathers,int(g.S.bag.get("b28",0))])
+		var help=Rect2(968,572,362,130)
+		u.card(help,Color("#131e49"),Color("#db9b61"),1,14)
+		u.say("נוצת אש",Vector2(1149,595),21,GOLD)
+		u.say("גריפון תכלת בחוף או דרקון גחלת בהר",Vector2(1149,630),18,PALE,0,330)
+		u.say("נוצה מובטחת תוך %d ניצחונות"%[4-int(g.S.flags.get("feather_misses",0))],Vector2(1149,668),18,GOOD)
+	for j in materials.size():
+		var q=materials[j]
+		var x=r.end.x-(j+.5)*r.size.x/materials.size()
+		u.pic("loot/%s.webp"%q[0],u.square(Vector2(x,r.end.y-136),50))
+		u.say("%d/%d"%[mini(q[2],q[1]),q[1]] if q[0]!="b6" else str(q[1]),Vector2(x,r.end.y-100),18,GOOD if q[2]>=q[1] else BAD)
 	u.button("forge",Rect2(c-130,r.end.y-76,260,60),"לשדרג",func():
 		if not g.upgrade(who,pick,int(e[0]),up):return
 		flash=.8
@@ -1178,22 +1193,26 @@ func menu(u):
 	else:actions.append(["לתפריט הראשי",func():close()])
 	for i in actions.size():
 		u.button("action%d"%i,Rect2(304,182+i*84,330,66),actions[i][0],actions[i][1],{"size":23})
-	u.say("צליל ותצוגה",Vector2(1110,176),26,GOLD,1)
-	var y=228
+	u.say("צליל, תצוגה וקושי",Vector2(1110,165),25,GOLD,1)
+	var y=216
 	for q in [["מוזיקה","music"],["צלילים","sound"]]:
 		u.say(q[0],Vector2(1110,y),22,PALE,1)
 		slider(u,"s"+q[1],Rect2(716,y-9,245,18),g.conf[q[1]],func(v):
 			g.conf[q[1]]=v
 			g.store_conf())
-		y+=76
-	for q in [["קרבות קלים יותר","ease"],["פחות תנועה ואפקטים","reduce"],["מסך מלא","full"]]:
+		y+=62
+	for q in [["פחות תנועה ואפקטים","reduce"],["מסך מלא","full"]]:
 		if q[1]=="full" and OS.has_feature("mobile"):continue
 		u.say(q[0],Vector2(1110,y),22,PALE,1,235)
 		u.button("b"+q[1],Rect2(702,y-29,136,58),"כן" if g.conf[q[1]] else "לא",func():
 			g.conf[q[1]]=not g.conf[q[1]]
 			if q[1]=="full":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if g.conf.full else DisplayServer.WINDOW_MODE_WINDOWED)
 			g.store_conf(),{"sel":g.conf[q[1]],"size":21})
-		y+=80
+		y+=67
+	u.say("רמת קושי",Vector2(913,473),19,GOLD)
+	for i in 3:
+		u.button("difficulty%d"%i,Rect2(1000-155*i,495,150,60),DB.DIFFICULTY[i],func():g.set_difficulty(i),{"size":21,"sel":g.difficulty()==i})
+	u.say(DB.RULES[g.difficulty()],Vector2(912,582),17,SOFT,0,486)
 	u.divider(Vector2(720,608),680)
 	u.say("גררו את המחוון לשינוי עוצמת הצליל" if g.touch_mode else "עברו עם Tab בין הכפתורים ושנו את עוצמת הצליל בחצים",Vector2(720,649),19,SOFT)
 func controls(u):

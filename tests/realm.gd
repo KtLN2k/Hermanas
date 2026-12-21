@@ -18,8 +18,48 @@ func quiet():
 			var a=g.scr.question[1][0]
 			g.scr.close()
 			if a[1].is_valid():a[1].call()
-		elif not g.busy and g.mode=="field" and g.scr.name=="":return
+		elif g.mode=="field" and not g.locked():return
 		elif g.scr.name=="finale":g.scr.close()
+# Use real inventory, chest rolls and vendor prices. Skip travel time between
+# the field, a free healing stop and the shops. No injected gear or gold.
+func collect_boxes():
+	for s in g.world.spots.duplicate():
+		if s.kind!="chest":continue
+		var key={3:"b8",4:"b9"}.get(s.type,"")
+		if key!="" and not g.S.map.begins_with("lair_") and int(g.S.bag.get(key,0))==0:
+			shop_item("market",key,1)
+		if key=="" or g.S.map.begins_with("lair_") or int(g.S.bag.get(key,0))>0:
+			await g.chest(s)
+			await quiet()
+	equip()
+func equip():
+	for at in g.S.gear.size():
+		var q=g.S.gear[at]
+		var old=g.S.party[q[0]].eq[q[2]]
+		if DB.tier_of(q[1])>DB.tier_of(old[0]):g.wear(q[0],at)
+func shop_item(shop:String,item:String,count:int):
+	g.scr.open("shop",shop)
+	for q in g.scr.wares():
+		if q.get("id","")==item:
+			g.scr.count=count
+			g.scr.buy(q)
+			break
+	g.scr.close()
+func outfit(t:int):
+	equip()
+	# Prioritise weapons, then armour within budget. Keep some money for supplies.
+	for slot in [5,1,2]:
+		for i in 3:
+			var e=g.S.party[i].eq[slot]
+			if DB.tier_of(e[0])>=t:continue
+			g.scr.open("shop","smith" if slot==5 else "market")
+			for q in g.scr.wares():
+				if q.k=="gear" and q.slot==slot and q.who==i and q.set==DB.TIER[t] and q.price+100<g.S.coins:
+					g.scr.buy(q)
+					break
+			g.scr.close()
+			equip()
+	check(g.S.coins>=0,"no debt")
 func run():
 	g=load("res://scenes/Realm.tscn").instantiate()
 	g.save_path="user://realm_test.json"
@@ -119,10 +159,13 @@ func run():
 			g.arrive(id,"")
 			await process_frame
 	print("maps done")
-	# the whole adventure by itself, with the gear a child would really have
+	# A complete run on the default difficulty, independent of local settings.
 	# Window coverage is complete. Keep the clock running without painting
 	# identical HUD frames throughout the automatic battle simulation.
 	if DisplayServer.get_name()=="headless":g.ui.hide()
+	seed(4701)
+	g.conf.ease=false
+	g.conf.hard=false
 	var deaths=0
 	var bosslow=1.0
 	var bossturns=0
@@ -137,10 +180,16 @@ func run():
 		var fights=0
 		g.arrive(region,"")
 		await quiet()
+		await collect_boxes()
+		outfit(t)
 		for n in 9:
+			if g.S.map!=region:g.arrive(region,"")
+			if g.world.foes.is_empty():
+				g.arrive("lair_"+region,"")
+			if g.world.foes.is_empty():break
 			for i in 3:
 				for b in DB.BRANCH[i]:for k in b[1]:if g.learn_block(i,k)=="":g.learn(i,k)
-			g.begin({"foes":[DB.BOSS_OF[region]%16,int(g.world.m.foes[n%g.world.m.foes.size()][0])].slice(0 if n%2 else 1)+[int(g.world.m.foes[0][0])],"tier":t,"first":0,"arena":region})
+			g.encounter(g.world.foes[0],0)
 			var before=int(g.S.fights)
 			await wait(1.2)
 			var low=1.0
@@ -153,26 +202,35 @@ func run():
 			await quiet()
 			if int(g.S.fights)==before:deaths+=1
 			fights+=1
-			if n%3==2:g.heal_all()
-			if int(g.S.coins)>150:
-				g.add("b0",2);g.S.coins-=60
-		# outfit: the pieces from the chests of this region
-		for i in 3:for s in [1,2,3]:if (i+s+t)%2==0:g.S.party[i].eq[s]=[DB.TIER[t+1],0]
+			# The hall offers free healing. Visit when a sister is low.
+			for i in 3:
+				if g.S.party[i].hp<g.stats(i).hp*.45:
+					g.heal_all()
+					break
+			if int(g.S.bag.get("b0",0))<3:shop_item("potion","b0",3)
+			equip()
 		g.heal_all()
 		g.arrive("lair_"+region,"")
 		await quiet()
+		await collect_boxes()
+		outfit(t)
 		for l in 2:g.world.set_flag("lever%d"%l)
 		g.world.set_flag("gate")
 		var lv=int(g.S.party[0].lv)
 		var tries=0
 		while int(g.S.seals)<=t and tries<4:
 			tries+=1
+			if g.S.map!="lair_"+region:g.arrive("lair_"+region,"")
+			if int(g.S.bag.get("b0",0))<4:shop_item("potion","b0",4)
+			if int(g.S.bag.get("b5",0))<1:shop_item("potion","b5",1)
 			g.heal_all()
+			await quiet()
 			g.boss_meet(g.world.boss)
 			for k in 4000:
 				await process_frame
 				if g.talk.size()>0:g.next_line()
 				if g.mode=="fight":break
+			check(g.mode=="fight" and g.fight.spec.has("boss"),"boss fight started in "+region)
 			var low=1.0
 			for k in 9000:
 				if g.mode=="field" and not g.busy:break
@@ -186,7 +244,7 @@ func run():
 		rounds=[]
 		print("region %d %s  level %d  tries on boss %d  lost %d of %d  coins %d"%[t,region,lv,tries,deaths,fights,int(g.S.coins)])
 		check(int(g.S.seals)==t+1,"seal %d"%(t+1))
-		for i in 3:g.S.party[i].eq[5]=[DB.TIER[t+1],0]
+		equip()
 		deaths=0
 	check(int(g.S.seals)==9,"nine seals")
 	await quiet()
@@ -196,7 +254,5 @@ func run():
 	g.restore()
 	check(JSON.stringify(JSON.parse_string(JSON.stringify(g.S)))==saved,"the save comes back whole")
 	print("RESULT ",bad.is_empty()," problems ",bad.size())
-	g.queue_free()
-	await process_frame
-	await process_frame
+	await preload("res://tests/cleanup.gd").release_game(g)
 	quit(0 if bad.is_empty() else 1)
