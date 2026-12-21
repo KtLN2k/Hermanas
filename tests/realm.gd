@@ -40,8 +40,8 @@ func run():
 	for k in DB.STORY:for r in DB.STORY[k]:
 		if r[0].length()>1:check(ResourceLoader.exists(DB.portrait(r[0])),"portrait "+r[0])
 	# every window paints
-	for n in ["bag","hero","tree","map","travel","journal","board","hall","words","menu","finale"]:
-		for tb in 3:
+	for n in ["bag","hero","tree","map","travel","journal","board","hall","words","menu","controls","finale"]:
+		for tb in (4 if n=="journal" else 3):
 			g.scr.open(n)
 			g.scr.go(tb)
 			await wait(.3)
@@ -78,7 +78,7 @@ func run():
 		g.scr.open("slots",how)
 		await wait(.3)
 	g.scr.close()
-	check(g.slot_info(0).has("map") or true,"slot summary")
+	check(g.slot_info(0).has("map"),"slot summary")
 	# Ginger the cat: asked for in the village, found in the grove, carried home
 	g.take("cat")
 	g.arrive("grove","")
@@ -120,6 +120,9 @@ func run():
 			await process_frame
 	print("maps done")
 	# the whole adventure by itself, with the gear a child would really have
+	# Window coverage is complete. Keep the clock running without painting
+	# identical HUD frames throughout the automatic battle simulation.
+	if DisplayServer.get_name()=="headless":g.ui.hide()
 	var deaths=0
 	var bosslow=1.0
 	var bossturns=0
@@ -193,4 +196,7 @@ func run():
 	g.restore()
 	check(JSON.stringify(JSON.parse_string(JSON.stringify(g.S)))==saved,"the save comes back whole")
 	print("RESULT ",bad.is_empty()," problems ",bad.size())
-	quit()
+	g.queue_free()
+	await process_frame
+	await process_frame
+	quit(0 if bad.is_empty() else 1)

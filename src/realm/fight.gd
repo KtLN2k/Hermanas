@@ -90,7 +90,7 @@ func begin(s:Dictionary,pic:Texture2D):
 		d.fighting=true
 		d.lively=false
 		d.dress(i,g.looks(i))
-		d.dir=W
+		d.snap_facing(W)
 		d.scale=Vector2.ONE*(1.42+(HOME[i].y-560)*.0007)
 		d.position=HOME[i]+Vector2(560,0)
 		cast.add_child(d)
@@ -1053,7 +1053,7 @@ func aim_foe():
 func _process(dt):
 	if stage==null:return
 	t+=dt
-	shake=move_toward(shake,0,dt*36)
+	shake=0.0 if g.conf.reduce else move_toward(shake,0,dt*36)
 	call[1]=maxf(0,call[1]-dt*pace())
 	if ring.has("t"):ring.t+=dt
 	if over=="win":prize.t+=dt

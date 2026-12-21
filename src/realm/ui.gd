@@ -16,7 +16,71 @@ var styles={}
 var t=0.0
 var pulse={}
 var tip=null
-var fixed=false
+var focus_id=""
+var keyboard=false
+var context=""
+func clear_focus():
+	zones.clear()
+	focus_id=""
+	over=null
+	tip=null
+func scope()->String:
+	return "%s/%s/%d/%s/%d"%[g.mode,g.scr.name,g.scr.page,g.scr.arg,g.scr.tab]
+func pointer(p:Vector2):
+	mouse=p
+	keyboard=false
+func choices()->Array:
+	if scope()!=context:return []
+	return zones.filter(func(z):return z.act.is_valid() and z.id!="" and z.id!="scroll")
+func focus_index(items:Array)->int:
+	for i in items.size():
+		if items[i].id==focus_id:return i
+	return 0
+func navigate(k:int,go:bool):
+	var items=choices()
+	if items.is_empty():return
+	keyboard=true
+	mouse=Vector2(-99,-99)
+	var index=focus_index(items)
+	var z=items[index]
+	if go:
+		if z.id in ["smusic","ssound"]:return
+		invoke(z)
+		return
+	if k in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		g.scr.roll(-1 if k==KEY_PAGEUP else 1)
+		return
+	if k==KEY_TAB:
+		index=posmod(index+(-1 if Input.is_key_pressed(KEY_SHIFT) else 1),items.size())
+	else:
+		var axis={KEY_LEFT:Vector2.LEFT,KEY_A:Vector2.LEFT,KEY_RIGHT:Vector2.RIGHT,KEY_D:Vector2.RIGHT,KEY_DOWN:Vector2.DOWN,KEY_S:Vector2.DOWN,KEY_W:Vector2.UP,KEY_UP:Vector2.UP}.get(k,Vector2.ZERO)
+		if axis==Vector2.ZERO:return
+		if z.id in ["smusic","ssound"] and axis.x!=0:
+			var option=z.id.substr(1)
+			g.conf[option]=clampf(g.conf[option]+axis.x*.05,0,1)
+			g.store_conf()
+			return
+		var best=INF
+		for i in items.size():
+			var offset=items[i].r.get_center()-z.r.get_center()
+			var forward=offset.dot(axis)
+			if forward<4:continue
+			var diff=absf(offset.cross(axis))
+			var cost=forward+diff*2.4+diff*diff/forward
+			if cost<best:
+				index=i
+				best=cost
+		if best==INF and axis.y!=0:
+			if g.scr.scroll_max>0:g.scr.roll(int(axis.y))
+			elif g.mode=="title" and g.scr.name=="":index=posmod(index+int(axis.y),items.size())
+	focus_id=items[index].id
+func invoke(z):
+	down_id=z.id
+	pulse[z.id]=t
+	if z.act.is_valid():
+		if z.snd!="":g.sound(z.snd,-8)
+		z.act.call()
+
 func _ready():
 	font=load("res://fonts/NotoSansHebrew-Bold.ttf")
 	font.fallbacks=[load("res://fonts/NotoSans-Bold.ttf")]
@@ -28,22 +92,35 @@ func _draw():
 	zones=[]
 	tip=null
 	g.paint(self)
+	var now=scope()
+	if now!=context:
+		context=now
+		focus_id=""
 	over=null
-	for i in range(zones.size()-1,-1,-1):
-		if zones[i].r.has_point(mouse):
-			over=zones[i].id
-			break
+	if g.scr.name!="" or (g.mode=="title" and g.scr.page==1):
+		var items=choices()
+		if not items.is_empty():
+			if focus_id=="" and g.scr.name=="ask":focus_id="a%d"%g.scr.safe_choice
+			var z=items[focus_index(items)]
+			focus_id=z.id
+			if keyboard:
+				over=focus_id
+				var border=z.r.grow(4)
+				card(border,Color.TRANSPARENT,Color("#fff3aa"),3,16)
+				if z.id in ["smusic","ssound"]:say("%d%%"%roundi(100*g.conf[z.id.substr(1)]),border.position+Vector2(48,24),18)
+	if over==null:
+		for i in range(zones.size()-1,-1,-1):
+			if zones[i].r.has_point(mouse):
+				over=zones[i].id
+				break
 	if tip:draw_tip()
 func press(p:Vector2)->bool:
-	mouse=p
+	pointer(p)
+	if scope()!=context:return true
 	for i in range(zones.size()-1,-1,-1):
 		var z=zones[i]
 		if z.r.has_point(p):
-			down_id=z.id
-			pulse[z.id]=t
-			if z.act.is_valid():
-				if z.get("snd","sfx_open")!="":g.sound(z.get("snd","sfx_open"),-8)
-				z.act.call()
+			invoke(z)
 			return true
 	return false
 func zone(id:String,r:Rect2,act:=Callable(),snd:="sfx_open"):zones.append({"id":id,"r":r,"act":act,"snd":snd})

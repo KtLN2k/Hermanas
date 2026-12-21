@@ -45,6 +45,11 @@ var past:PackedFloat32Array
 var mix=1.0
 var mixing=.12
 var yaw=0.0
+# Facing is continuous on the ground plane. Only the drawing layers are mirrored.
+var bank=0.0
+var breeze=0.0
+var running_mix=0.0
+var stride_origin=Vector2.ZERO
 var mir=1.0
 var P:PackedFloat32Array
 var cloth=Vector2.ZERO
@@ -103,7 +108,9 @@ func play(a:int,again:=true,r:=0.0):
 	anim=a
 	loop=again
 	rate=r if r>0 else [6.5,9.0,12.0,12.0,12.0][a]
-	if not (a in [WALK,RUN] and was in [WALK,RUN]):t=0.0
+	if not (a in [WALK,RUN] and was in [WALK,RUN]):
+		t=0.0
+		stride_origin=position
 	start(["idle","walk","run",["zap","slash","shoot"][who],"jump"][a],1.0,.1 if a in [WALK,RUN] else .14)
 ## Plays a movement by name; afterwards she returns to standing unless told to stay.
 func act(n:String,s:=1.0,hold:=false,after:=""):
@@ -134,17 +141,37 @@ func flash(d:=.3):
 	create_tween().tween_method(func(v):material.set_shader_parameter("flash",v),.75,0.0,d)
 func goal()->float:return (8-dir if dir>4 else dir)*45.0
 func aim_at():mir=-1.0 if dir>4 else 1.0
-func _process(dt):
-	dt=minf(dt,.05)
-	clock+=dt
-	var m2=-1.0 if dir>4 else 1.0
-	if m2!=mir:
-		yaw=wrapf(360.0-yaw,-180,180)
-		mir=m2
+func snap_facing(direction:int):
+	dir=posmod(direction,8)
+	aim_at()
+	yaw=goal()
+
+func steer(dt:float):
+	var heading=yaw*mir
+	var delta=wrapf(dir*45.0-heading,-180.0,180.0)
+	if absf(delta)<.45:heading+=delta
+	else:heading+=delta*(1.0-exp(-dt*21.0))
+	heading=wrapf(heading,-180.0,180.0)
+	var side=signf(heading)
+	# Keep the previous hand at a pole, where either mirror is equivalent.
+	if absf(heading)<.01 or absf(heading)>179.99:side=mir
+	if side!=mir:
+		mir=side
+		cloth.x*=-1
+		cloth_v.x*=-1
+		hair.x*=-1
+		hair_v.x*=-1
 		last=null
 		trails=[[],[]]
-	yaw=lerpf(yaw,goal(),1.0-exp(-dt*17))
-	if absf(yaw-goal())<.5:yaw=goal()
+	yaw=absf(heading)
+	var lean=clampf(delta*.11,-8.0,8.0) if moving and anim in [WALK,RUN] else 0.0
+	bank=lerpf(bank,lean,1.0-exp(-dt*12.0))
+
+func _process(dt):
+	if not is_visible_in_tree():return
+	dt=minf(dt,.05)
+	clock+=dt
+	steer(dt)
 	think(dt)
 	mix=minf(1,mix+dt/maxf(.01,mixing))
 	var q=mix*mix*(3-2*mix)
@@ -173,8 +200,17 @@ func think(dt):
 			pose[NOD]+=sin(clock*1.05)*1.2
 			if lively and not fighting and time>calm:act(["fidget%d"%who,"look","stretch","fidget%d"%who][randi()%4])
 		"walk","run":
-			if not moving:t+=dt*rate
+			if fighting and not moving:
+				# Combat tweens ease in and out. Match the boots to the traversed arc.
+				var cycle=140.0*scale.x*lerpf(.65,1.0,G[who].m)
+				t+=position.distance_to(stride_origin)*8.0/cycle
+				stride_origin=position
+			elif not moving:t+=dt*rate
+			running_mix=move_toward(running_mix,1.0 if clip=="run" else 0.0,dt*6.5)
 			stride(t/8.0,clip=="run")
+			pose[TILT]+=bank
+			pose[HT]-=bank*.6
+			pose[TURN]+=bank*.8
 		_:
 			var c=M.clip(who,clip)
 			if moving:time=clampf(t/8.0,0,1)*c[1]
@@ -191,8 +227,8 @@ func think(dt):
 ## Walking and running grow out of the legs: each foot rolls, pushes off and swings through.
 func stride(p:float,fast:bool):
 	pose=M.base(who,false).duplicate()
-	var a=30.0 if fast else 21.0
-	var st=.4 if fast else .56
+	var a=lerpf(21,30,running_mix)
+	var st=lerpf(.56,.4,running_mix)
 	for side in 2:
 		var f=fposmod(p+side*.5,1.0)
 		var z
@@ -206,8 +242,8 @@ func stride(p:float,fast:bool):
 		else:
 			var q=(f-st)/(1-st)
 			z=-a*cos(PI*q)
-			u=3.2*(1-q)+sin(PI*pow(q,.78))*(19.0 if fast else 7.0)
-			pit=lerpf(62 if fast else 42,-14,pow(q,.8))
+			u=3.2*(1-q)+sin(PI*pow(q,.78))*lerpf(7,19,running_mix)
+			pit=lerpf(34,-12,q)+sin(PI*q)*lerpf(9,29,running_mix)
 		pose[RF if side==0 else LF]=z
 		pose[RU if side==0 else LU]=u
 		pose[RP if side==0 else LP]=pit
@@ -354,10 +390,10 @@ func swing(dt):
 	v.x*=mir
 	pace=lerpf(pace,clampf(v.length()/330.0,0,1.4),1.0-exp(-dt*9))
 	var gust=sin(clock*1.7)*.6+sin(clock*2.9+1)*.4
-	var to=Vector2(-v.x*.085,-v.y*.05).limit_length(34)+Vector2(gust*1.6,0)
+	var to=Vector2(-v.x*.085,-v.y*.05).limit_length(34)+Vector2(gust*1.6+breeze*mir*9,0)
 	cloth_v+=((to-cloth)*120.0-cloth_v*11.0)*dt
 	cloth=(cloth+cloth_v*dt).limit_length(46)
-	to=Vector2(-v.x*.045,-v.y*.04).limit_length(15)+Vector2(gust*.6,0)
+	to=Vector2(-v.x*.045,-v.y*.04).limit_length(15)+Vector2(gust*.6+breeze*mir*3,0)
 	hair_v+=((to-hair)*170.0-hair_v*10.0)*dt
 	hair=(hair+hair_v*dt).limit_length(20)
 	var want=int(round(P[TRAIL]))

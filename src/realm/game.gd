@@ -1,6 +1,7 @@
 extends Node2D
 ## Hermanas • Dreams. The root: holds the story so far, moves between places, opens windows, plays the music.
 const K=preload("res://src/realm/kit.gd")
+const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
 const FX=preload("res://src/realm/fx.gd")
 const World=preload("res://src/realm/world.gd")
@@ -11,7 +12,7 @@ const Weather=preload("res://src/realm/weather.gd")
 const Cover=preload("res://src/realm/cover.gd")
 var save_path="user://hermanas-v3.json"
 var S={}
-var conf={"music":.8,"sound":.9,"ease":false,"full":false,"slot":0}
+var conf={"music":.8,"sound":.9,"reduce":false,"ease":false,"full":false,"slot":0}
 var world
 var fight
 var ui
@@ -29,6 +30,8 @@ var talk_t=0.0
 var talk_done=Callable()
 var toasts=[]
 var popup=[]
+var touch_mode=DisplayServer.is_touchscreen_available()
+var drag_id=-1
 var stick=Vector2.ZERO
 var stick_id=-1
 var stick_from=Vector2.ZERO
@@ -47,7 +50,7 @@ func fresh()->Dictionary:
 		var sk={}
 		for k in DB.START_SKILL[i]:sk[str(k)]=1
 		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
-	return {"v":3,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
+	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
 func _ready():
 	randomize()
 	S=fresh()
@@ -95,6 +98,9 @@ func use_slot(i:int):
 	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(i)
 	store_conf()
 func title():
+	release_stick()
+	scr.page=0
+	scr.load_slots()
 	mode="title"
 	intro=0
 	scr.close()
@@ -111,7 +117,7 @@ func title():
 	veil_to=0
 func locked()->bool:return busy or mode!="field" or talk.size()>0 or scr.name!="" or popup.size()>0
 func _process(dt):
-	S.time=float(S.time)+(dt if mode=="field" else 0.0)
+	S.time=float(S.time)+(dt if mode=="field" and scr.name=="" else 0.0)
 	intro+=dt
 	veil=move_toward(veil,veil_to,dt*2.6)
 	if talk.size()>0:talk_t+=dt
@@ -129,38 +135,65 @@ func _process(dt):
 	if air_player:air_player.volume_db=move_toward(air_player.volume_db,linear_to_db(maxf(.0001,conf.sound))-(15.0 if mode=="field" else 60.0),dt*(20 if mode=="field" else 40))
 	if tune_player:tune_player.volume_db=move_toward(tune_player.volume_db,linear_to_db(maxf(.0001,conf.music))-7-(5 if talk.size()>0 else 0),dt*30)
 # ------------------------------------------------------------------ input
+func release_stick():
+	stick_id=-1
+	stick=Vector2.ZERO
+func _notification(what):
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST and scr and not busy:
+		if mode=="title" and scr.name=="" and scr.page==0:
+			get_tree().quit()
+		elif not talk.is_empty() or not popup.is_empty():key(KEY_ENTER)
+		else:key(KEY_ESCAPE)
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		release_stick()
+		drag_id=-1
+		if scr:scr.drag=Callable()
+
 func _input(e):
 	if e is InputEventMouseMotion:
-		ui.mouse=e.position
+		ui.pointer(e.position)
 		if scr.drag.is_valid():scr.drag.call(e.position)
 	elif e is InputEventMouseButton:
-		ui.mouse=e.position
+		ui.pointer(e.position)
 		if e.button_index==MOUSE_BUTTON_LEFT:
 			if e.pressed:tap(e.position)
 			else:scr.drag=Callable()
 		elif e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:back()
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:scr.roll(-1 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1)
 	elif e is InputEventScreenTouch:
-		ui.mouse=e.position
-		if e.pressed:
-			if mode=="field" and not locked() and e.position.x<430 and e.position.y>420 and stick_id<0:
-				stick_id=e.index
-				stick_from=e.position
-			else:tap(e.position)
+		touch_mode=true
+		ui.pointer(e.position)
+		if e.pressed and not e.canceled:
+			var pad=mode=="field" and not locked() and not world.frozen and e.position.x<380 and e.position.y>440
+			if pad:
+				if stick_id<0:
+					stick_id=e.index
+					stick_from=e.position.clamp(Vector2(100,520),Vector2(280,705))
+					drive_stick(e.position)
+			elif drag_id<0:
+				tap(e.position)
+				if scr.drag.is_valid():drag_id=e.index
 		else:
-			if e.index==stick_id:
-				stick_id=-1
-				stick=Vector2.ZERO
-			scr.drag=Callable()
+			if e.index==stick_id:release_stick()
+			if e.index==drag_id:
+				drag_id=-1
+				scr.drag=Callable()
 	elif e is InputEventScreenDrag:
-		ui.mouse=e.position
-		if e.index==stick_id:
-			stick=((e.position-stick_from)/90.0).limit_length(1)
-			if stick.length()<.15:stick=Vector2.ZERO
-		elif scr.drag.is_valid():scr.drag.call(e.position)
-	elif e is InputEventKey and e.pressed and not e.echo:key(e.physical_keycode if e.physical_keycode else e.keycode)
+		ui.pointer(e.position)
+		if e.index==stick_id:drive_stick(e.position)
+		elif e.index==drag_id and scr.drag.is_valid():scr.drag.call(e.position)
+	elif e is InputEventKey and e.pressed and not e.echo:
+		touch_mode=false
+		ui.keyboard=true
+		ui.mouse=Vector2(-99,-99)
+		ui.over=null
+		key(e.physical_keycode if e.physical_keycode else e.keycode)
+func drive_stick(p:Vector2):
+	var delta=p-stick_from
+	var strength=clampf((delta.length()-13.0)/80.0,0,1)
+	stick=delta.normalized()*strength
 func tap(p:Vector2):
-	if busy and mode!="fight":return
+	if mode!="fight" and (busy or (mode=="field" and world.frozen)):return
 	if popup.size()>0:
 		close_popup()
 		return
@@ -175,24 +208,29 @@ func tap(p:Vector2):
 	elif mode=="fight":fight.tap()
 	elif mode=="field" and not locked():world.tap(get_viewport().get_canvas_transform().affine_inverse()*p)
 func key(k:int):
-	if busy and mode!="fight":return
+	if mode!="fight" and (busy or (mode=="field" and world.frozen)):return
 	var go=k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_E]
 	if popup.size()>0:
 		if go or k==KEY_ESCAPE:close_popup()
 	elif talk.size()>0:
 		if go:next_line()
 		elif k==KEY_ESCAPE:end_talk()
+	elif mode=="fight":fight.key(k,go)
+	elif scr.name!="":
+		if k==KEY_ESCAPE or (k==KEY_H and scr.name=="controls") or {"bag":KEY_I,"hero":KEY_C,"tree":KEY_K,"map":KEY_M,"journal":KEY_J,"controls":KEY_F1}.get(scr.name,-1)==k:
+			scr.close()
+		elif k==KEY_B and scr.name=="bag":scr.close()
+		else:ui.navigate(k,go)
+	elif k in [KEY_F1,KEY_H]:
+		if mode=="title":scr.page=1
+		scr.open("controls")
 	elif mode=="title":
-		if scr.name!="":
-			if k==KEY_ESCAPE:scr.close()
-		elif scr.page==0:
+		if scr.page==0:
 			scr.page=1
 			if cover:cover.cheer()
 			sound("sfx_start")
-		elif go:start(FileAccess.file_exists(save_path))
-	elif mode=="fight":fight.key(k,go)
-	elif scr.name!="":
-		if k==KEY_ESCAPE or {"bag":KEY_I,"hero":KEY_C,"tree":KEY_K,"map":KEY_M,"journal":KEY_J}.get(scr.name,0)==k:scr.close()
+		elif k==KEY_ESCAPE:scr.page=0
+		else:ui.navigate(k,go)
 	elif go:
 		if world.near:world.touch(world.near)
 		elif k==KEY_SPACE:world.jump()
@@ -206,10 +244,11 @@ func key(k:int):
 	elif k==KEY_J:scr.open("journal")
 	elif k==KEY_ESCAPE:scr.open("menu")
 func back():
+	if busy:return
 	if scr.name!="":scr.close()
 	elif mode=="fight":fight.back()
 func swap(i:int):
-	if i==int(S.lead) or locked():return
+	if i==int(S.lead) or locked() or world.frozen or world.strike>=0:return
 	S.lead=i
 	world.refresh()
 	FX.play(world.stage,"act_14",world.here()+Vector2(0,-60),{"size":200,"fps":30,"z_index":4})
@@ -247,6 +286,7 @@ func start(resume:bool):
 	await get_tree().create_timer(.2).timeout
 	veil_to=0
 	busy=false
+	if resume and S.map=="bedroom" and int(S.seals)>=9:greet()
 func travel(to:String,from:String):
 	if busy:return
 	busy=true
@@ -257,9 +297,8 @@ func travel(to:String,from:String):
 	arrive(to,from)
 	await get_tree().create_timer(.35).timeout
 	veil_to=0
-	busy=false
-	await get_tree().create_timer(.4).timeout
 	veil_text=""
+	busy=false
 	greet()
 func arrive(to:String,from:="",at=null):
 	world.visible=true
@@ -283,12 +322,14 @@ func greet():
 		speak(m)
 	elif m=="bedroom" and int(S.seals)>=9 and S.flags.get("end",0)==0:
 		S.flags["end"]=1
+		store()
 		speak("end",func():scr.open("finale"))
 func wake():
 	await travel("village","")
 # ------------------------------------------------------------------ talking
 func speak(id:String,then:=Callable()):say(DB.STORY[id],then)
 func say(rows:Array,then:=Callable()):
+	release_stick()
 	talk=rows
 	talk_at=0
 	talk_t=0
@@ -336,6 +377,7 @@ func toast(s:String,icon:=""):
 	if toasts.size()>4:toasts.pop_front()
 ## A treasure card: [[icon,name,tint,count],…]
 func show_found(title_:String,rows:Array,then:=Callable()):
+	release_stick()
 	popup=[title_,rows,ui.t,then]
 	sound("sfx_perfect")
 func close_popup():
@@ -346,6 +388,8 @@ func close_popup():
 # ------------------------------------------------------------------ touching the world
 func use(s):
 	match s.kind:
+		"chime":Chimes.visit(self,s)
+		"return":travel("village","")
 		"npc":
 			if s.has("who"):s.who.act("talk")
 			world.lead().act("wave" if randf()<.4 else "talk",1.2)
@@ -425,6 +469,8 @@ func sleep(cost:int):
 		toast("חסרים מטבעות. גם בבית יש מיטות, והן בחינם.")
 		return
 	S.coins-=cost
+	S.sky_time=0.0
+	S.lights=[]
 	busy=true
 	veil_text="לילה טוב…"
 	veil_to=1
@@ -693,6 +739,8 @@ func encounter(f,first:int):
 	for i in n-1:kinds.append(f.id if randf()<.6 or pool.is_empty() else pool.pick_random())
 	begin({"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":S.map,"from":f,"near":near_})
 func begin(spec:Dictionary):
+	release_stick()
+	world.halt()
 	busy=true
 	if S.map.begins_with("lair_") or S.map in ["mines"]:spec.arena=S.map
 	var pic=K.pic("arena/%s.webp"%spec.arena)
@@ -731,6 +779,7 @@ func fight_over(win:bool,spec:Dictionary,fled:=false):
 		S.at=[float(back[1]),float(back[2])]
 		world.open(S.map,"",Vector2(S.at[0],S.at[1]))
 		sky.set_biome(world.m.biome)
+		air(world.m.biome)
 		music(world.m.tune)
 		banner=[world.m.name,3.2]
 		world.lead().act("rise",.8)
@@ -767,6 +816,8 @@ func note_foe(k:int):
 # ------------------------------------------------------------------ memory
 func store():
 	if mode=="title":return
+	if mode=="field" and world.id==S.map and not world.dolls.is_empty():
+		S.at=[world.here().x,world.here().y]
 	S.saved=Time.get_unix_time_from_system()
 	var f=FileAccess.open(save_path,FileAccess.WRITE)
 	if f:f.store_string(JSON.stringify(S))
@@ -782,6 +833,7 @@ func load_conf():
 	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(int(conf.slot))
 	if conf.full and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 func store_conf():
+	if not save_path.begins_with("user://hermanas-v3"):return
 	var c=ConfigFile.new()
 	for k in conf:c.set_value("a",k,conf[k])
 	c.save("user://hermanas-v3.cfg")
@@ -808,6 +860,9 @@ func music(n:String):
 	if tune==n:return
 	tune=n
 	if tune_player:old_tunes.append(tune_player)
+	if not ResourceLoader.exists("res://music/%s.wav"%n):
+		tune_player=null
+		return
 	tune_player=AudioStreamPlayer.new()
 	var s=load("res://music/%s.wav"%n)
 	if s is AudioStreamWAV and n!="victory":
