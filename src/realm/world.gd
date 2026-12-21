@@ -201,7 +201,7 @@ func open(name:String,from:="",at=null):
 		var portal=nearest(Vector2(760,720))
 		glow_at(portal,210,Color("#8ffff3"),.85)
 		spots.append({"p":portal,"r":132,"kind":"return","text":"בחזרה לכפר השקד"})
-	cam.zoom=Vector2.ONE*(.9 if m.biome=="room" else .95)
+	fit_camera()
 	dress()
 	place(from,at)
 	for s in spots:if s.kind=="door" and s.to==from and from!="":s.way.swing(here())
@@ -392,6 +392,7 @@ func dress():
 		var who=int(g.S.lead)
 		var d=Doll.new()
 		d.scale=Vector2.ONE*HERO
+		d.unarmed=id=="bedroom" and int(g.S.seals)==0
 		d.dress(who,g.looks(who),int(g.S.party[who].eq[5][1]))
 		d.position=trail[i*18] if trail.size()>i*18 else Vector2.ZERO
 		stage.add_child(d)
@@ -687,7 +688,7 @@ func creatures(dt):
 			st="stroll"
 			w=2.4
 		elif st=="stroll":
-			go(f,f.get_meta("to"),62*dt)
+			stroll(f,f.get_meta("to"),62,dt)
 			f.look(f.get_meta("to")-f.position)
 			if w<=0 or f.position.distance_to(f.get_meta("to"))<6:
 				st="rest"
@@ -695,6 +696,12 @@ func creatures(dt):
 				f.walking=false
 		f.set_meta("state",st)
 		f.set_meta("wait",w)
+# Ease into a stroll and brake before the destination. Chases retain their
+# original speed and timing, so an approaching enemy is still a threat.
+func stroll(actor,target:Vector2,pace:float,dt:float):
+	var starting=.32+.68*smoothstep(0,1,actor.motion)
+	var arriving=.32+.68*smoothstep(5,28,actor.position.distance_to(target))
+	go(actor,target,pace*dt*minf(starting,arriving))
 func go(f,to:Vector2,by:float):
 	var v=(to-f.position).limit_length(by)
 	f.walking=v.length()>.1
@@ -713,7 +720,7 @@ func villagers(dt):
 			var w=a.get_meta("wait",randf()*3.0)-dt
 			var to=a.get_meta("to",a.position)
 			if a.position.distance_to(to)>5:
-				go(a,to,58*dt)
+				stroll(a,to,58,dt)
 				a.look(to-a.position)
 				if not a.walking:a.set_meta("to",a.position)
 			else:
@@ -744,12 +751,15 @@ func fade(dt):
 	for t in tall:
 		var hide=t[1].has_point(p+Vector2(0,-30)) and p.y<t[0].position.y-4
 		t[0].modulate.a=move_toward(t[0].modulate.a,.36 if hide else 1.0,dt*3.5)
+func fit_camera():
+	var fill=maxf(g.view_size.x/m.w,g.view_size.y/m.h)
+	cam.zoom=Vector2.ONE*maxf(fill,.9 if m.biome=="room" else .95)
 func view(dt):
 	var look=velocity*.19 if not g.locked() else Vector2.ZERO
 	ahead=ahead.lerp(look,1.0-exp(-dt*5.0))
 	var to=here()+Vector2(0,-46)+ahead
 	if focus!=null:to=focus
-	var half=Vector2(720,405)/cam.zoom
+	var half=g.view_size*.5/cam.zoom
 	var a=Vector2(minf(half.x,m.w*.5),minf(half.y,m.h*.5))
 	var b=Vector2(maxf(m.w-half.x,m.w*.5),maxf(m.h-half.y,m.h*.5))
 	to=to.clamp(a,b)

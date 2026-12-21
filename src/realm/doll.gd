@@ -3,6 +3,8 @@ extends Node2D
 ## and painted from her own pictures. The origin is the floor between her feet.
 const K=preload("res://src/realm/kit.gd")
 const M=preload("res://src/realm/moves.gd")
+const Casual=preload("res://src/realm/casual.gd")
+var unarmed=false
 const PIECE={"crown":0,"tunic":1,"cape":1,"pants":2,"gloves":3,"boots":4,"weapon":5}
 enum {IDLE,WALK,RUN,ATTACK,JUMP}
 enum {X,Y,Z,YAW,ROLL,LEAN,TILT,TW,NOD,TURN,HT,AR,AU,AF,AW,AB,BR,BU,BF,BW,BB,LR,LU,LF,LP,RR,RU,RF,RP,TWO,DRAW,ARR,GLOW,TRAIL,EYE,MOUTH,OB,LIFT,PROP}
@@ -51,6 +53,7 @@ var past:PackedFloat32Array
 var mix=1.0
 var mixing=.12
 var yaw=0.0
+var head_angle=0.0
 # Facing is continuous on the ground plane. Only the drawing layers are mirrored.
 var bank=0.0
 var breeze=0.0
@@ -101,18 +104,19 @@ func dress(w:int,eq:Array,weapon_up:=0):
 	who=w
 	wear=eq.duplicate()
 	sets=[]
-	for i in 6:sets.append(sheet(w,wear[i]))
+	for i in 6:sets.append(sheet(w,maxi(0,wear[i])))
 	head=sheet(w,-1)
 	P=M.base(who,fighting).duplicate()
 	pose=P.duplicate()
 	past=P.duplicate()
 	aim_at()
 	yaw=goal()
+	head_angle=yaw
 	solve()
 	queue_redraw()
 func keys()->Array:
 	var out=["%d_head"%who]
-	for i in 6:out.append("%d_%d"%[who,wear[i]])
+	for i in 6:out.append("%d_%d"%[who,maxi(0,wear[i])])
 	return out
 ## The old simple calls: standing, walking, running, her own attack and a jump.
 func play(a:int,again:=true,r:=0.0):
@@ -158,6 +162,7 @@ func snap_facing(direction:int):
 	dir=posmod(direction,8)
 	aim_at()
 	yaw=goal()
+	head_angle=yaw
 
 func steer(dt:float):
 	var heading=yaw*mir
@@ -234,6 +239,13 @@ func think(dt):
 					pose[AR]+=.045+.028*glide
 					pose[BF]+=.042*follow
 					pose[AB]+=1.9*follow
+			if unarmed:
+				pose[AR]=.18+.025*glide
+				pose[BR]=.18-.025*follow
+				pose[AU]=-.92+b*.015
+				pose[BU]=-.92-b*.015
+				pose[AF]=.13+.06*glide
+				pose[BF]=.13-.06*follow
 			if lively and not fighting and time>calm:act(["fidget%d"%who,"look","stretch","fidget%d"%who][randi()%4])
 		"walk","run":
 			if fighting and not moving:
@@ -243,7 +255,7 @@ func think(dt):
 				stride_origin=position
 			elif not moving:t+=dt*rate
 			running_mix=move_toward(running_mix,1.0 if clip=="run" else 0.0,dt*6.5)
-			stride(t/8.0,clip=="run")
+			stride(t/8.0)
 			pose[TILT]+=bank
 			pose[HT]-=bank*.6
 			pose[TURN]+=bank*.8
@@ -261,7 +273,7 @@ func think(dt):
 					elif home_clip!="":act(home_clip,1,true)
 					else:play(IDLE)
 ## Walking and running grow out of the legs: each foot rolls, pushes off and swings through.
-func stride(p:float,fast:bool):
+func stride(p:float):
 	pose=M.base(who,false).duplicate()
 	var a=lerpf(21,30,running_mix)
 	var st=lerpf(.56,.4,running_mix)
@@ -273,12 +285,12 @@ func stride(p:float,fast:bool):
 		if f<st:
 			var q=f/st
 			z=a*(1-2*q)
-			pit=lerpf(-12,0,minf(1,q*3)) if q<.6 else lerpf(0,34,(q-.6)/.4)
+			pit=lerpf(-12,0,minf(1,q*3)) if q<.6 else lerpf(0,34,smoothstep(.6,1,q))
 			if q>.6:u=(q-.6)*8
 		else:
 			var q=(f-st)/(1-st)
 			z=-a*cos(PI*q)
-			u=3.2*(1-q)+sin(PI*pow(q,.78))*lerpf(7,19,running_mix)
+			u=3.2*(1-q)+sin(PI*(q+.15*sin(PI*q)))*lerpf(7,19,running_mix)
 			pit=lerpf(34,-12,q)+sin(PI*q)*lerpf(9,29,running_mix)
 		pose[RF if side==0 else LF]=z
 		pose[RU if side==0 else LU]=u
@@ -286,7 +298,11 @@ func stride(p:float,fast:bool):
 		pose[RR if side==0 else LR]=-2.5
 	var w=cos(p*TAU)
 	var b=cos(p*TAU*2)
-	if fast:
+	# Blend the upper body at the same gait phase as the legs, even if
+	# the player releases sprint in the middle of a stride.
+	var base=pose.duplicate() if running_mix>0 and running_mix<1 else PackedFloat32Array()
+	var sprint=PackedFloat32Array()
+	if running_mix>0:
 		pose[Y]=-6.5-4.0*cos((p-.2)*TAU*2)
 		pose[LEAN]=[14,25,15][who]
 		pose[NOD]=[-5,-12,-5][who]
@@ -319,7 +335,10 @@ func stride(p:float,fast:bool):
 				pose[AU]=-.66
 				pose[AF]=.2-w*.26
 				pose[AW]=8-w*6
-	else:
+	if running_mix<1:
+		if running_mix>0:
+			sprint=pose
+			pose=base
 		pose[Y]=-3.4-1.7*b
 		pose[LEAN]=3
 		pose[TW]=-w*9
@@ -338,6 +357,9 @@ func stride(p:float,fast:bool):
 		else:
 			pose[AF]=pose[AF]-w*.14
 			pose[AW]=pose[AW]+w*5
+		if not sprint.is_empty():
+			var blend=smoothstep(0,1,running_mix)
+			for j in pose.size():pose[j]=lerpf(pose[j],sprint[j],blend)
 func blinking(dt):
 	blink-=dt
 	if blink<0:blink=randf_range(2.0,5.0)
@@ -428,11 +450,15 @@ func swing(dt):
 	pace=lerpf(pace,clampf(v.length()/330.0,0,1.4),1.0-exp(-dt*9))
 	var gust=sin(clock*1.7)*.6+sin(clock*2.9+1)*.4
 	var to=Vector2(-v.x*.085,-v.y*.05).limit_length(34)+Vector2(gust*1.6+breeze*mir*9,0)
-	cloth_v+=((to-cloth)*120.0-cloth_v*11.0)*dt
-	cloth=(cloth+cloth_v*dt).limit_length(46)
-	to=Vector2(-v.x*.045,-v.y*.04).limit_length(15)+Vector2(gust*.6+breeze*mir*3,0)
-	hair_v+=((to-hair)*170.0-hair_v*10.0)*dt
-	hair=(hair+hair_v*dt).limit_length(20)
+	var locks=Vector2(-v.x*.045,-v.y*.04).limit_length(15)+Vector2(gust*.6+breeze*mir*3,0)
+	# Integrate the two springs at the same cadence on 30/60/120 Hz screens.
+	var steps=maxi(1,ceili(dt*120-.0001))
+	var h=dt/steps
+	for j in steps:
+		cloth_v+=((to-cloth)*120.0-cloth_v*11.0)*h
+		cloth=(cloth+cloth_v*h).limit_length(46)
+		hair_v+=((locks-hair)*170.0-hair_v*10.0)*h
+		hair=(hair+hair_v*h).limit_length(20)
 	var want=int(round(P[TRAIL]))
 	for b in 2:
 		var l=trails[b]
@@ -494,6 +520,9 @@ func trunk(w:Transform2D):
 	var v=seen(yaw+P[YAW]+P[TW]*.4)
 	var a=pj(B.root)
 	var d=pj(B.chest)-a
+	if wear[1]<0:
+		Casual.tunic(self,w,a,d)
+		return
 	part(sets[1],"body%d"%v[0],w*Transform2D(d.angle()+PI*.5,Vector2(v[1],clampf(d.length()/(G[who].sh-G[who].hip),.75,1.1)),0,a))
 func leg(i:int,w:Transform2D):
 	var l=B.legs[i]
@@ -503,16 +532,22 @@ func leg(i:int,w:Transform2D):
 	var v=seen(yaw+P[YAW])
 	var side=1.0 if a.x>=pj(B.root).x else -1.0
 	if v[0]==2:side=v[1]
-	limb(sets[2],"thigh",a,k,G[who].th,w,side)
-	limb(sets[2],"shin",k,f,G[who].ca,w,side)
+	if wear[2]<0:Casual.leggings(self,w,a,k,f)
+	else:
+		limb(sets[2],"thigh",a,k,G[who].th,w,side)
+		limb(sets[2],"shin",k,f,G[who].ca,w,side)
 	var pit=deg_to_rad(P[RP] if i==0 else P[LP])
 	var n="boot0" if v[0]==0 else "boot4" if v[0]==4 else "boot2"
 	var sx=side if v[0] in [0,4] else v[1]*(1.0 if v[0]==2 else .9)
 	var turn=pit*(sn if v[0] in [1,2,3] else 0.0)
-	part(sets[4],n,w*Transform2D(turn,Vector2(sx,1.0-absf(sin(pit))*.22*absf(cs)),0,f))
+	if wear[4]<0:Casual.trainer(self,w,f,turn)
+	else:part(sets[4],n,w*Transform2D(turn,Vector2(sx,1.0-absf(sin(pit))*.22*absf(cs)),0,f))
 func upper(i:int,w:Transform2D):
 	var a=B.a if i==0 else B.b
 	var p=pj(a[0])
+	if wear[1]<0:
+		Casual.sleeve(self,w,p,pj(a[1]),false)
+		return
 	limb(sets[1],"upper",p,pj(a[1]),G[who].up,w)
 	part(sets[1],"pad",w*Transform2D((pj(a[1])-p).angle()*.35-PI*.175,Vector2(1.0 if p.x>=pj(B.chest).x else -1.0,1),0,p))
 func lower(i:int,w:Transform2D):
@@ -523,14 +558,16 @@ func lower(i:int,w:Transform2D):
 	var p=pj(e)
 	var h=pj(a[2])
 	var q=h-p
-	limb(sets[1],"fore",p,pj(e+d*g.fo),g.fo,w)
-	var empty=i==1 and (P[OB]>.5 or false)
+	if wear[1]<0:Casual.sleeve(self,w,p,pj(e+d*g.fo),true)
+	else:limb(sets[1],"fore",p,pj(e+d*g.fo),g.fo,w)
+	var empty=unarmed or (i==1 and P[OB]>.5)
 	var gx=w*Transform2D(q.angle()-PI*.5,Vector2(-1.0 if i==0 else 1.0,clampf(q.length()/(g.fo+5.0),.45,1)),0,pj(e+d*(g.fo-6.0)))
 	if empty:
-		part(sets[3],"open",gx)
-		if P[PROP]>.5 and prop:held(w,h+q.normalized()*9)
+		if wear[3]<0:Casual.hand(self,w,h,SKIN[who])
+		else:part(sets[3],"open",gx)
+		if i==1 and P[PROP]>.5 and prop:held(w,h+q.normalized()*9)
 		return
-	part(sets[3],"cuff",gx)
+	if wear[3]>=0:part(sets[3],"cuff",gx)
 	var an=q.angle()-PI*.5
 	if i==0 or who==1:
 		var v=B.wa if i==0 else B.wb
@@ -553,7 +590,8 @@ func lower(i:int,w:Transform2D):
 				part(sets[5],"arrow",Transform2D(to.angle(),Vector2(1,1),0,mid))
 		else:part(sets[5],"weapon",w*Transform2D(an,Vector2(1,long),0,h))
 	elif P[PROP]>.5 and prop:held(w,h+Vector2(0,-12))
-	part(sets[3],"fist",w*Transform2D(an,Vector2(1.0 if i==0 else -1.0,1)*[.90,.86,.76][who],0,h))
+	if wear[3]<0:Casual.hand(self,w,h,SKIN[who])
+	else:part(sets[3],"fist",w*Transform2D(an,Vector2(1.0 if i==0 else -1.0,1)*[.90,.86,.76][who],0,h))
 func held(w:Transform2D,p:Vector2):
 	var s=30.0/maxf(prop.get_width(),prop.get_height())
 	pen.draw_set_transform_matrix(frame_x*w*Transform2D(0,Vector2(s*mir,s),0,p))
@@ -573,6 +611,7 @@ func net(tex:Texture2D,r:Array,cols:int,rows:int,f:Callable):
 				ids.append_array([i,i+1,i+cols+1,i+1,i+cols+2,i+cols+1])
 	RenderingServer.canvas_item_add_triangle_array(pen.get_canvas_item(),ids,pts,PackedColorArray([light]),uv,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 func cape(w:Transform2D):
+	if wear[1]<0:return
 	var r=sets[1][1]["back" if cs<-.35 else "cape"]
 	var wd=r[2]/r[6]
 	var hg=r[3]/r[6]
@@ -593,12 +632,18 @@ func cape(w:Transform2D):
 		p+=back*Vector2(1,.7)*(v*hg*(.1+lift*.95)+3*v)
 		return p+cloth*c*Vector2(1,.6)+Vector2(wave*.7,absf(wave)*-.35+wave*(q.x-.5)*.9))
 func face(w:Transform2D):
-	var v=seen(yaw+P[YAW]+P[TW]*.5+P[TURN])
+	var heading=yaw+P[YAW]+P[TW]*.5+P[TURN]
+	# A few degrees of hysteresis keep adjacent painted views from
+	# flickering when a breathing or thinking pose crosses their boundary.
+	if absf(wrapf(heading-head_angle,-180,180))>25.5:
+		head_angle=roundf(heading/45)*45
+	var v=seen(head_angle)
 	var n=int(v[0])
 	var f=v[1]
 	var o=pj(B.neck)
 	var up=pj(B.neck)-pj(B.chest)
 	var tilt=(up.angle()+PI*.5)*.35+deg_to_rad(P[HT]*maxf(.35,absf(cs))+P[NOD]*sn)
+	o.x+=sin(deg_to_rad(heading))*2.1
 	o.y+=P[NOD]*.12*cs
 	var x=w*Transform2D(tilt,Vector2(f,1)*HEAD_SCALE[who],0,o)
 	var r=head[1]["head%d"%n]
@@ -615,7 +660,7 @@ func face(w:Transform2D):
 			2:k=clampf((-46.0-p.y)/10.0,0,1)*.6
 		return p+h*k*Vector2(1,.6))
 	if n<4:look_out(n)
-	if sets[0][1].has("crown%d"%n):part(sets[0],"crown%d"%n,x)
+	if wear[0]>=0 and sets[0][1].has("crown%d"%n):part(sets[0],"crown%d"%n,x)
 ## Roll the upper lid down over the iris. The lower lid rises slightly in a smile.
 func look_out(n:int):
 	var ink=Color("#4d2824")*light
@@ -659,7 +704,7 @@ static func oval(c:Vector2,r:Vector2)->PackedVector2Array:
 ## Forged weapons carry the owner's colour. Keep the light on the moving weapon,
 ## including the second blade, and reserve the strongest light for actual casts.
 func lustre(n:Node2D):
-	if polish<=0 or not aura:return
+	if unarmed or polish<=0 or not aura:return
 	var power=clampf(float(polish)/5.0,0,1)
 	for hand in (2 if who==1 else 1):
 		var p=tip(hand,[51.0,23.0,22.0][who])
@@ -672,7 +717,7 @@ func lustre(n:Node2D):
 				var extent=axis*glint*(7 if axis.y!=0 else 4)
 				n.draw_line(p-extent,p+extent,Color(1,.97,.82,glint*light.a),1.1,true)
 func shine(n:Node2D):
-	if not aura or B.is_empty():return
+	if unarmed or not aura or B.is_empty():return
 	lustre(n)
 	var hue=HUE[who]
 	for b in 2:

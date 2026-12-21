@@ -28,8 +28,11 @@ static func sister(h)->bool:
 	for key in ["xp","hp","mp","pts"]:
 		if not whole(h.get(key)):return false
 	if not h.get("eq") is Array or h.eq.size()!=6:return false
-	for e in h.eq:
-		if not e is Array or e.size()!=2 or not whole(e[0],9) or not whole(e[1],DB.MAX_UP):return false
+	for slot in 6:
+		var e=h.eq[slot]
+		if not e is Array or e.size()!=2 or not whole(e[1],DB.MAX_UP):return false
+		if slot<5 and e[0]==-1 and e[1]==0:continue
+		if not whole(e[0],9):return false
 	if not h.get("sk") is Dictionary or not h.get("acc") is Dictionary:return false
 	for key in h.sk:
 		if not key is String or not key.is_valid_int() or str(int(key))!=key or not whole(int(key),11) or not whole(h.sk[key],DB.MAX_RANK):return false

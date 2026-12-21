@@ -20,6 +20,14 @@ var last_position=null
 var dirn="S"
 var step=0.0
 var walking=false
+var motion=0.0
+var row_shown=""
+var row_turn=0.0
+const COLS=8
+const ROWS=10
+static var uv=PackedVector2Array()
+static var ids=PackedInt32Array()
+var pts=PackedVector2Array()
 var air=0.0
 var mat
 var body
@@ -48,6 +56,15 @@ func setup(k:String,n:int,s:float,g:="stand"):
 	shape=SHAPE.get(k,SHAPE.npc)
 	tail=TAIL.get("%s_%d"%[k,n],shape[2])
 	wings="%s_%d"%[k,n] in WINGS
+	# Same topology for every villager and creature. Only positions change.
+	if uv.is_empty():
+		for y in ROWS+1:
+			for x in COLS+1:
+				uv.append(Vector2(float(x)/COLS,float(y)/ROWS))
+				if x<COLS and y<ROWS:
+					var i=y*(COLS+1)+x
+					ids.append_array([i,i+1,i+COLS+1,i+1,i+COLS+2,i+COLS+1])
+	pts.resize(uv.size())
 	body=Body.new()
 	body.a=self
 	mat=K.alive({"breathe":0.0,"seed":randf()*6.0})
@@ -66,17 +83,26 @@ func _process(dt):
 		return
 	clock+=dt
 	ct+=dt
-	if walking and last_position!=null:
-		# Advance feet only for the portion of a step that cleared the terrain.
-		step+=minf(dt*2.3,position.distance_to(last_position)/85.0)
+	var distance=position.distance_to(last_position) if walking and last_position!=null else 0.0
+	motion=move_toward(motion,1.0 if distance>.01 else 0.0,dt*6.5)
+	step+=minf(dt*2.3,distance/85.0)
+	if row_shown=="":row_shown=dirn
+	row_turn=move_toward(row_turn,1.0 if row_shown!=dirn else 0.0,dt*14)
+	if row_turn>=1:row_shown=dirn
 	last_position=position
 	var want=-1.0 if face<0 else 1.0
 	turn_weight=move_toward(turn_weight,1.0 if want!=shown else 0.0,dt*12.0)
 	if turn_weight>=1:shown=want
 	if gait=="fly":air=22+sin(clock*4+id)*9
-	elif gait=="hop" and walking:air=absf(sin(step*(9.0 if kind=="pet" else 7.0)))*(14.0 if kind=="pet" else 22.0)
+	elif gait=="hop":
+		var crest=sin(step*(9.0 if kind=="pet" else 7.0))
+		air=motion*crest*crest*(14.0 if kind=="pet" else 22.0)
 	elif gait!="jump":air=0
 	if clip!="" and ct>[1.6,1.3,.7,.4,1.0,99.0,2.2][["talk","happy","attack","hit","cast","sleep","look"].find(clip)]:clip=""
+	# Keep clocks in sync outside the camera, skip rebuilding invisible meshes.
+	var x=get_global_transform_with_canvas()
+	var margin=maxf(360,tex.get_size().length()*scale_to)
+	if not get_viewport_rect().grow(margin*maxf(x.x.length(),x.y.length())+air).has_point(x.origin):return
 	body.queue_redraw()
 	queue_redraw()
 func _draw():
@@ -85,17 +111,22 @@ func _draw():
 	var s=1.0-clampf(air/160.0,0,.5)
 	draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),Rect2(-w*.62*s,-w*.2*s,w*1.24*s,w*.4*s),false,Color(.07,.04,.18,.6*modulate.a))
 func paint(b):
-	if walk and (walking or (kind=="npc" and clip=="")):
+	if walk and (walking or motion>0 or (kind=="npc" and clip=="")):
 		var c=192.0
 		var s=scale_to*1.75
-		var f=int(step*8.0)%4 if walking else 0
-		var bob=sin(clock*2.2+id)*.012 if not walking else 0.0
-		b.draw_texture_rect_region(walk,Rect2(-c*.5*s,-c*.925*s*(1+bob)-air,c*s,c*s*(1+bob)),Rect2(f*c,ROW[dirn]*c,c,c))
+		var f=int(step*8.0)%4 if motion>.4 else 0
+		var phase=step*TAU*2
+		var bob=lerpf(sin(clock*2.2+id)*.012,.018*sin(phase*2),motion)
+		var width=c*s*(1.0-.19*smoothstep(0,1,row_turn))
+		var height=c*s*(1+bob)
+		var drift=motion*sin(phase)*c*s*.016
+		var rect=Rect2(drift-width*.5,-height*.925-air,width,height)
+		b.draw_texture_rect_region(walk,rect,Rect2(f*c,ROW.get(row_shown,ROW[dirn])*c,c,c))
 	elif tex:puppet(b)
 ## The picture as a soft sheet of little squares, each pushed a bit: steps, breath, a turning head, a swishing tail.
 func puppet(b):
 	var z=tex.get_size()*scale_to
-	var flip=shown*(1.0-.18*turn_weight)*(-1.0 if kind=="boss" else 1.0)
+	var flip=shown*(1.0-.26*smoothstep(0,1,turn_weight))*(-1.0 if kind=="boss" else 1.0)
 	var ph=step*(8.5 if kind=="npc" else 7.0)
 	var br=sin(clock*(2.0 if kind=="npc" else 2.8)+id)*(.012 if kind=="npc" else .028)
 	var lean=0.0
@@ -124,23 +155,19 @@ func puppet(b):
 			br=sin(clock*1.3)*.03
 			head=.12
 		"look":head+=sin(ct*3)*.14
-	if walking and gait=="step":
-		lean+=.04
-		br+=absf(sin(ph))*.018
+	if motion>0 and gait=="step":
+		lean+=.04*motion
+		br+=sin(ph)*sin(ph)*.018*motion
 	var legs=shape[0]
 	var neck=shape[1]
 	var swish=sin(clock*(3.2 if kind=="pet" else 2.2)+id)*(.16 if kind=="pet" else .08)
-	if walking:swish*=1.8
+	swish*=1+.8*motion
 	var flap=sin(clock*11+id)*.05 if wings else 0.0
-	var pts=PackedVector2Array()
-	var uv=PackedVector2Array()
-	var ids=PackedInt32Array()
-	var cols=8
-	var rows=10
-	for y in rows+1:
-		for x in cols+1:
-			var u=float(x)/cols
-			var v=float(y)/rows
+	for y in ROWS+1:
+		for x in COLS+1:
+			var index=y*(COLS+1)+x
+			var u=uv[index].x
+			var v=uv[index].y
 			var px=u-.5
 			var py=v
 			var up=1.0-v
@@ -155,8 +182,8 @@ func puppet(b):
 				r=r.rotated(a)
 				px=c.x+r.x
 				py=c.y+r.y
-			if walking and gait=="step" and v>legs:            # two legs step in turn
-				var k=(v-legs)/(1-legs)
+			if motion>0 and gait=="step" and v>legs:            # two legs step in turn
+				var k=motion*(v-legs)/(1-legs)
 				var side=1.0 if u<.5 else -1.0
 				var m=clampf(absf(u-.5)*6,0,1)
 				px+=sin(ph)*side*.07*k*m
@@ -170,11 +197,7 @@ func puppet(b):
 			if wings and v<.7:
 				var e=clampf((absf(u-.5)-.18)/.32,0,1)
 				py+=flap*e*(1.2-v)
-			pts.append(Vector2(px*z.x*flip,(py-.965)*z.y-air-hop*z.y))
-			uv.append(Vector2(u,v))
-			if x<cols and y<rows:
-				var i=y*(cols+1)+x
-				ids.append_array([i,i+1,i+cols+1,i+1,i+cols+2,i+cols+1])
+			pts[index]=Vector2(px*z.x*flip,(py-.965)*z.y-air-hop*z.y)
 	RenderingServer.canvas_item_add_triangle_array(b.get_canvas_item(),ids,pts,PackedColorArray([Color.WHITE]),uv,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
 func look(v:Vector2):
 	if absf(v.x)>2:face=signf(v.x)

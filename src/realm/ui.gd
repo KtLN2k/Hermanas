@@ -88,6 +88,7 @@ var seen_at=[-1.0,-1.0,-1.0]
 # stands in front of the other two, behind the text box.
 func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
 	var d=models[i]
+	d.unarmed=g.mode=="prologue" or (g.S.map=="bedroom" and int(g.S.seals)==0)
 	var gear=g.looks(i)
 	var up=int(g.S.party[i].eq[5][1])
 	var first=seen_at[i]<0 or t-seen_at[i]>.16
@@ -261,10 +262,20 @@ func round_pic(tex:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 ## A sister's face, taken from the outfit she is really wearing.
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
 	draw_circle(at,rad+4,Color("#1a2452"))
-	var tex=K.pic("hd/%d_%d.webp"%[who,int(g.S.party[who].eq[0][0])])
-	var sz=tex.get_size()
-	var c=[Vector2(176,112),Vector2(176,124),Vector2(176,169)][who]
+	var crown=int(g.S.party[who].eq[0][0])
+	var tex
+	var c=Vector2.ZERO
 	var h=68.0
+	if crown<0:
+		var head=Doll.sheet(who,-1)
+		tex=head[0]
+		var r=head[1].head0
+		c=Vector2(r[0]+r[2]*.5,r[1]+r[3]*.54)
+		h=minf(r[2]*.49,r[3]*.45)
+	else:
+		tex=K.pic("hd/%d_%d.webp"%[who,crown])
+		c=[Vector2(176,112),Vector2(176,124),Vector2(176,169)][who]
+	var sz=tex.get_size()
 	draw_circle(at,rad,[Color("#2b4a8e"),Color("#7a2f64"),Color("#2f6b4a")][who])
 	round_pic(tex,at,rad,Rect2((c-Vector2(h,h))/sz,Vector2(h,h)*2/sz),Color(.5,.5,.6) if grey else Color.WHITE)
 	draw_arc(at,rad+1.5,0,TAU,48,Color("#ffe6a0") if on else Color("#c99a4a"),4.0 if on else 3.0,true)

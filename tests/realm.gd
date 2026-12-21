@@ -13,6 +13,7 @@ func quiet():
 	for k in 4000:
 		await process_frame
 		if g.popup.size()>0 and g.ui.t-g.popup[2]>.4:g.close_popup()
+		elif g.mode=="prologue":g.key(KEY_ESCAPE)
 		elif g.talk.size()>0:g.next_line()
 		elif g.scr.name=="ask":
 			var a=g.scr.question[1][0]
@@ -33,7 +34,7 @@ func collect_boxes():
 			await quiet()
 	equip()
 func equip():
-	for at in g.S.gear.size():
+	for at in range(g.S.gear.size()-1,-1,-1):
 		var q=g.S.gear[at]
 		var old=g.S.party[q[0]].eq[q[2]]
 		if DB.tier_of(q[1])>DB.tier_of(old[0]):g.wear(q[0],at)

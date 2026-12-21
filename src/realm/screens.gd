@@ -77,8 +77,8 @@ func go(t:int):
 # ================================================================== title
 func title(u):
 	var t=g.intro
-	for i in 16:u.draw_rect(Rect2(0,810-i*15,1440,15),Color(.02,.02,.12,.8*(1-i/16.0)))
-	for i in 12:u.draw_rect(Rect2(0,i*12,1440,12),Color(.02,.02,.14,.34*(1-i/12.0)))
+	for i in 16:u.draw_rect(Rect2(g.screen.position.x,g.screen.end.y-(i+1)*15,g.screen.size.x,15),Color(.02,.02,.12,.8*(1-i/16.0)))
+	for i in 12:u.draw_rect(Rect2(g.screen.position.x,g.screen.position.y+i*12,g.screen.size.x,12),Color(.02,.02,.14,.34*(1-i/12.0)))
 	for i in 26:                                  # fireflies between the trees
 		var q=Vector2(fposmod(i*211.7+sin(t*.31+i)*60+t*(6+i%5),1440),250+fposmod(i*97.3,430)+sin(t*.8+i*1.7)*22)
 		var a=.35+.35*sin(t*(1.3+i%3*.4)+i*2)
@@ -110,7 +110,7 @@ func title(u):
 			u.button("t%d"%i,Rect2(x,708,bw,70),rows[i][0],rows[i][1],{"icon":rows[i][2],"size":24,"sel":i==0 and not u.keyboard})
 		if not g.touch_mode:u.say("חצים לבחירה   ·   Enter לאישור   ·   F1 לעזרה",Vector2(720,795),16,SOFT)
 # ================================================================== the field
-func at_screen(p:Vector2)->Vector2:return g.get_viewport().get_canvas_transform()*p
+func at_screen(p:Vector2)->Vector2:return g.glass.affine_inverse()*(g.get_viewport().get_canvas_transform()*p)
 func hud(u):
 	var w=g.world
 	for s in w.spots:
@@ -140,9 +140,9 @@ func hud(u):
 	minimap(u)
 	goal(u)
 	way(u)
-	var b=[["menu","res://art/ui/gear.png","תפריט","Esc"],["journal","loot/c20.webp","יומן","J"],["map","loot/b18.webp","מפה","M"],["tree","skill/%d_%d.webp"%[int(g.S.lead),[11,11,11][int(g.S.lead)]],"עץ כוחות","K"],["hero","gear/%d_%d_1.webp"%[int(g.S.lead),int(g.S.party[g.S.lead].eq[1][0])],"ציוד","C"],["bag","loot/b21.webp","תיק","I"]]
+	var b=[["menu","res://art/ui/gear.png","תפריט","Esc"],["journal","loot/c20.webp","יומן","J"],["map","loot/b18.webp","מפה","M"],["tree","skill/%d_%d.webp"%[int(g.S.lead),[11,11,11][int(g.S.lead)]],"עץ כוחות","K"],["hero","gear/%d_%d_1.webp"%[int(g.S.lead),maxi(0,int(g.S.party[g.S.lead].eq[1][0]))],"ציוד","C"],["bag","loot/b21.webp","תיק","I"]]
 	for i in b.size():
-		var r=Rect2(412+i*101,696,86,86) if g.touch_mode else Rect2(26+i*76,726,66,66)
+		var r=Rect2(412+i*101,696+g.extra.y,86,86) if g.touch_mode else Rect2(26+i*76-g.extra.x,726+g.extra.y,66,66)
 		var q=b[i]
 		u.slot("m"+q[0],r,q[1],GOLD,func():open(q[0]),{"tip":[q[2],"קיצור במקלדת: "+q[3]]})
 		if q[0]=="tree" and g.S.party.any(func(h):return int(h.pts)>0):badge(u,r)
@@ -150,22 +150,22 @@ func hud(u):
 	if g.touch_mode:
 		touch_pad(u,w)
 	elif not w.m.safe and w.m.biome!="room":
-		u.slot("swing",Rect2(1334,714,80,80),"gear/%d_%d_5.webp"%[int(g.S.lead),int(g.S.party[g.S.lead].eq[5][0])],Color("#ff9f7a"),func():w.swing(),{"tip":["תקיפה בשדה","מקש X. מי שפוגעת קודם, פותחת את הקרב."]})
+		u.slot("swing",Rect2(1334+g.extra.x,714+g.extra.y,80,80),"gear/%d_%d_5.webp"%[int(g.S.lead),int(g.S.party[g.S.lead].eq[5][0])],Color("#ff9f7a"),func():w.swing(),{"tip":["תקיפה בשדה","מקש X. מי שפוגעת קודם, פותחת את הקרב."]})
 	if w.near and w.strike<0:
 		var s=w.near.text
 		var l=u.width(s,24)+150
-		var r=Rect2(720-l*.5,603 if g.touch_mode else 694,l,74 if g.touch_mode else 56)
+		var r=Rect2(720-l*.5,(603 if g.touch_mode else 694)+g.extra.y,l,74 if g.touch_mode else 56)
 		u.button("near",r,s,func():w.touch(w.near) if w.near else null,{"size":24,"sel":true})
-		if not g.touch_mode:u.say("רווח",Vector2(720,762),15,SOFT)
+		if not g.touch_mode:u.say("רווח",Vector2(720,762+g.extra.y),15,SOFT)
 	if g.banner[1]>0:
 		var a=minf(1,g.banner[1]*1.5)*minf(1,(3.2-g.banner[1])*2.5)
 		u.say(g.banner[0],Vector2(720,132),50,Color(1,.92,.7,a))
 		u.divider(Vector2(720,178),430,a)
 	if flash>0:
 		flash=0.0 if g.conf.reduce else maxf(0,flash-.035)
-		u.draw_rect(Rect2(0,0,1440,810),Color(1,1,1,flash*.7))
+		u.draw_rect(g.screen,Color(1,1,1,flash*.7))
 func touch_pad(u,w):
-	var center=g.stick_from if g.stick_id>=0 else Vector2(174,640)
+	var center=g.stick_from if g.stick_id>=0 else Vector2(174,640)+g.left_pad
 	var thumb=center+g.stick*74.0
 	var color=Color("#a3e6ff") if g.stick.length()>.58 else GOLD
 	u.draw_circle(center,102,Color(.035,.05,.16,.54))
@@ -176,10 +176,10 @@ func touch_pad(u,w):
 	u.draw_circle(thumb,44,Color(.14,.23,.49,.95))
 	u.draw_arc(thumb,44,0,TAU,48,color,4,true)
 	u.star(thumb,21,color)
-	u.button("jump",Rect2(1180,682,211,88),"קפיצה",func():w.jump(),{"size":27,"snd":""})
+	u.button("jump",Rect2(1180+g.extra.x,682+g.extra.y,211,88),"קפיצה",func():w.jump(),{"size":27,"snd":""})
 	if not w.m.safe:
 		var i=int(g.S.lead)
-		u.button("swing",Rect2(1110,560,245,96),"פעולה",func():w.swing(),{"icon":DB.gear_icon(i,5,int(g.S.party[i].eq[5][0])),"size":26,"snd":""})
+		u.button("swing",Rect2(1110+g.extra.x,560+g.extra.y,245,96),"פעולה",func():w.swing(),{"icon":DB.gear_icon(i,5,int(g.S.party[i].eq[5][0])),"size":26,"snd":""})
 
 func badge(u,r:Rect2):
 	u.draw_circle(Vector2(r.end.x-6,r.position.y+6),9,Color("#ff5f7d"))
@@ -192,17 +192,17 @@ func party(u):
 	for i in 3:
 		var h=g.S.party[i]
 		var s=g.stats(i)
-		var y=58+i*88
+		var y=58+i*88-g.extra.y
 		var on=i==int(g.S.lead)
-		u.card(Rect2(1146,y-34,222,68),Color(.04,.06,.2,.74),Color("#d9b46c") if on else Color("#5c5a78"),2 if on else 1,16)
-		u.say(DB.SIS[i],Vector2(1318,y-18),18,GOLD if on else PALE,1)
-		u.say("דרגה %d"%int(h.lv),Vector2(1164,y-18),15,SOFT,-1)
-		u.bar(Rect2(1164,y-5,154,13),h.hp/s.hp,Color("#f0566c"),"%d / %d"%[int(h.hp),int(s.hp)])
-		u.bar(Rect2(1164,y+15,154,11),h.mp/s.mp,Color("#4d9cf0"),"%d / %d"%[int(h.mp),int(s.mp)])
-		u.face(i,Vector2(1378,y),36,on)
-		u.zone("p%d"%i,Rect2(1146,y-38,270,76),func():g.swap(i) if i!=int(g.S.lead) else open("hero"))
+		u.card(Rect2(1146+g.extra.x,y-34,222,68),Color(.04,.06,.2,.74),Color("#d9b46c") if on else Color("#5c5a78"),2 if on else 1,16)
+		u.say(DB.SIS[i],Vector2(1318+g.extra.x,y-18),18,GOLD if on else PALE,1)
+		u.say("דרגה %d"%int(h.lv),Vector2(1164+g.extra.x,y-18),15,SOFT,-1)
+		u.bar(Rect2(1164+g.extra.x,y-5,154,13),h.hp/s.hp,Color("#f0566c"),"%d / %d"%[int(h.hp),int(s.hp)])
+		u.bar(Rect2(1164+g.extra.x,y+15,154,11),h.mp/s.mp,Color("#4d9cf0"),"%d / %d"%[int(h.mp),int(s.mp)])
+		u.face(i,Vector2(1378+g.extra.x,y),36,on)
+		u.zone("p%d"%i,Rect2(1146+g.extra.x,y-38,270,76),func():g.swap(i) if i!=int(g.S.lead) else open("hero"))
 func minimap(u):
-	var c=Vector2(112,114)
+	var c=Vector2(112,114)-g.extra
 	var rad=80.0
 	var w=g.world
 	var tex=K.pic("map/%s.webp"%w.id)
@@ -240,20 +240,20 @@ func minimap(u):
 			if str(i) not in g.S.lights:
 				var v=w.lanterns.positions[i]-mid
 				dot.call(mid+v.limit_length(span*.44),5.4,Color("#fff590"))
-		u.card(Rect2(22,309,182,38),Color(.04,.06,.2,.82),GOLD,1,18)
-		u.say("גחליליות   %d / 5"%g.S.lights.size(),Vector2(113,328),19,GOLD)
+		u.card(Rect2(22-g.extra.x,309-g.extra.y,182,38),Color(.04,.06,.2,.82),GOLD,1,18)
+		u.say("גחליליות   %d / 5"%g.S.lights.size(),Vector2(113-g.extra.x,328-g.extra.y),19,GOLD)
 	for f in w.foes:if f.position.distance_to(w.here())<620:dot.call(f.position,3,Color("#ff6a6a"))
 	if w.boss and not w.flag("boss"):dot.call(w.boss.position,6,Color("#ff4fa0"))
 	var a=Vector2.from_angle(PI*.5-w.lead().dir*PI*.25) if w.dolls.size()>0 else Vector2.DOWN
 	u.draw_colored_polygon(PackedVector2Array([c+(w.here()-mid)/(span*.5)*rad+a*10,c+(w.here()-mid)/(span*.5)*rad+a.rotated(2.5)*8,c+(w.here()-mid)/(span*.5)*rad+a.rotated(-2.5)*8]),Color.WHITE)
 	u.pic("res://art/ui/compass_ring.png",Rect2(c-Vector2(106,103),Vector2(212,207)))
 	u.zone("mini",u.square(c,rad*2),func():open("map"))
-	u.card(Rect2(26,220,172,36),Color(.04,.06,.2,.78),Color("#b8935a"),1,18)
-	u.coins(Vector2(184,238),int(g.S.coins),21)
+	u.card(Rect2(26-g.extra.x,220-g.extra.y,172,36),Color(.04,.06,.2,.78),Color("#b8935a"),1,18)
+	u.coins(Vector2(184-g.extra.x,238-g.extra.y),int(g.S.coins),21)
 	var weather=g.sky.status()
 	if weather!="":
-		u.card(Rect2(22,264,182,38),Color(.04,.06,.2,.77),Color("#819fc7"),1,18)
-		u.say(weather,Vector2(113,283),19,PALE,0,158)
+		u.card(Rect2(22-g.extra.x,264-g.extra.y,182,38),Color(.04,.06,.2,.77),Color("#819fc7"),1,18)
+		u.say(weather,Vector2(113-g.extra.x,283-g.extra.y),19,PALE,0,158)
 ## The way: a small golden arrow at the leader's feet that points where the story goes next —
 ## to a friend waiting for what was asked, to a lost cat, or on to the next star seal.
 var links={}
@@ -356,7 +356,7 @@ func objective()->String:
 	return DB.GOAL[mini(9,int(g.S.seals))]
 
 func goal(u):
-	var r=Rect2(214,30,330,92)
+	var r=Rect2(214-g.extra.x,30-g.extra.y,330,92)
 	u.card(r,Color(.04,.06,.2,.7),Color("#6d6488"),1,14)
 	u.say("פעמון הבוקר" if g.S.track_song and Chimes.ready(g) else "המסע הגדול",Vector2(r.end.x-16,r.position.y+18),17,GOLD,1)
 	u.stars(Vector2(r.position.x+152,r.position.y+18),int(g.S.seals),11)
@@ -380,8 +380,8 @@ func talking(u):
 	var row=g.talk[g.talk_at]
 	var sp=row[0]
 	var e=1-pow(1-clampf(g.talk_t*5,0,1),3)
-	u.draw_rect(Rect2(0,0,1440,810),Color(.02,.02,.1,.28))
-	for i in 10:u.draw_rect(Rect2(0,810-(i+1)*38,1440,38),Color(.02,.02,.1,.5*(1-i/10.0)))
+	u.draw_rect(g.screen,Color(.02,.02,.1,.28))
+	for i in 10:u.draw_rect(Rect2(g.screen.position.x,g.screen.end.y-(i+1)*38,g.screen.size.x,38),Color(.02,.02,.1,.5*(1-i/10.0)))
 	var r=Rect2(110,584,1220,196)
 	var sis=sp.length()==1
 	var mid=1150.0 if sis else 290.0
@@ -413,7 +413,7 @@ func talking(u):
 		left-=q.length()+1
 		y+=42
 	if shown.length()>=row[1].length():u.star(Vector2(r.position.x+64,r.end.y-38+sin(u.t*5)*4),12,GOLD)
-	u.zone("talk",Rect2(0,0,1440,810),func():g.next_line(),"")
+	u.zone("talk",g.screen,func():g.next_line(),"")
 ## Use the exact equipment and pose renderer from the world, even with mixed sets.
 func hd(u,i:int,foot:Vector2,s:float,dir:=0,tint:=Color.WHITE):
 	u.model(i,foot,s*2.05,dir,tint)
@@ -435,7 +435,7 @@ func notes(u):
 func found(u):
 	var p=g.popup
 	var e=1-pow(1-clampf((u.t-p[2])*3.4,0,1),3)
-	u.draw_rect(Rect2(0,0,1440,810),Color(.02,.02,.1,.62*e))
+	u.draw_rect(g.screen,Color(.02,.02,.1,.62*e))
 	var n=p[1].size()
 	var w=clampf(n*150+140,460,1180)
 	var c=Vector2(720,390)
@@ -462,13 +462,13 @@ func found(u):
 		u.button("inspect_drop",FOUND_GEAR,"להשוות עם הציוד של "+DB.SIS[owner],func():g.inspect_found(),{"size":21,"sel":true})
 		u.say("לחיצה בחוץ להמשך" if g.touch_mode else "C להשוואה  ·  Enter להמשך",Vector2(720,650),18,PALE)
 	else:u.say("לחצו להמשך",Vector2(720,574),19,Color(SOFT,.6+.4*sin(u.t*4)))
-	u.zone("pop",Rect2(0,0,1440,810),func():g.close_popup(),"")
+	u.zone("pop",g.screen,func():g.close_popup(),"")
 # ================================================================== windows
 func paint(u):
 	if name=="":return
 	var e=1-pow(1-clampf((u.t-since)*5,0,1),3)
-	u.draw_rect(Rect2(0,0,1440,810),Color(.02,.02,.1,.6*e))
-	u.zone("veil",Rect2(0,0,1440,810),Callable(),"")
+	u.draw_rect(g.screen,Color(.02,.02,.1,.6*e))
+	u.zone("veil",g.screen,Callable(),"")
 	if e<.35:return
 	match name:
 		"ask":asking(u)
@@ -578,13 +578,13 @@ func compare(u,r:Rect2,q)->float:
 	var y=r.position.y+14
 	for k in new:
 		var pc=k=="crit"
-		var d=new[k]-old[k]
+		var d=new[k]-old.get(k,0)
 		u.say(DB.STAT_NAME[k],Vector2(r.end.x,y),19,Color(DB.STAT_TINT[k]),1)
 		u.say("%d%%"%roundi(new[k]*100) if pc else str(int(new[k])),Vector2(r.get_center().x-6,y),19,PALE)
 		if absf(d)>.0001:u.say(("▲ " if d>0 else "▼ ")+("%.1f%%"%absf(d*100) if pc else str(int(absf(d)))),Vector2(r.position.x,y),18,GOOD if d>0 else BAD,-1)
 		else:u.say("שווה",Vector2(r.position.x,y),16,SOFT,-1)
 		y+=28
-	u.say("לעומת %s%s"%[DB.SET_NAME[int(e[0])]," +%d"%int(e[1]) if int(e[1])>0 else ""],Vector2(r.get_center().x,y),16,SOFT)
+	u.say("לעומת %s%s"%["בגדי יום־יום" if int(e[0])<0 else DB.SET_NAME[int(e[0])]," +%d"%int(e[1]) if int(e[1])>0 else ""],Vector2(r.get_center().x,y),16,SOFT)
 	var before=g.stats(q.who)
 	var after=g.stats(q.who,q)
 	if before.set!=after.set:
@@ -629,13 +629,14 @@ func bag(u):
 ## A full party view. Who is selected here and who leads on the map are distinct
 ## until the player confirms, so browsing cannot accidentally switch the party.
 func sisters(u):
-	var box=Rect2(0,0,1440,810)
-	u.pic("arena/lanterns.webp",box)
+	var box=g.screen
+	var cover_size=g.BASE*maxf(box.size.x/g.BASE.x,box.size.y/g.BASE.y)
+	u.pic("arena/lanterns.webp",Rect2(box.get_center()-cover_size*.5,cover_size))
 	u.draw_rect(box,Color(.04,.05,.18,.29))
 	for j in 32:
 		var a=1.0-j/32.0
-		u.draw_rect(Rect2(0,j*7,1440,7),Color(.02,.035,.12,.84*a*a))
-		u.draw_rect(Rect2(0,800-j*10,1440,10),Color(.015,.024,.115,.99*minf(1,a*1.68)))
+		u.draw_rect(Rect2(box.position.x,box.position.y+j*7,box.size.x,7),Color(.02,.035,.12,.84*a*a))
+		u.draw_rect(Rect2(box.position.x,box.end.y-(j+1)*10,box.size.x,10),Color(.015,.024,.115,.99*minf(1,a*1.68)))
 	u.say("שלוש האחיות",Vector2(720,60),44,GOLD)
 	u.divider(Vector2(720,109),470)
 	for i in 3:
@@ -685,6 +686,13 @@ func hero(u):
 	for k in 6:
 		var e=h.eq[k]
 		var t=DB.tier_of(int(e[0]))
+		if t<0:
+			var empty_slot=u.square(Vector2(at[k][0],at[k][1]),92)
+			u.slot("e%d"%k,empty_slot,"",SOFT,func():
+				slot_pick=k
+				scroll=0,{"sel":slot_pick==k,"tip":[DB.SLOT_NAME[k],"אפשר למצוא בתיבות או לקנות בשוק."]})
+			u.say(DB.SLOT_NAME[k],empty_slot.get_center(),17,SOFT,0,84)
+			continue
 		u.slot("e%d"%k,u.square(Vector2(at[k][0],at[k][1]),92),DB.gear_icon(who,k,int(e[0])),Color(DB.RARITY[t]),func():
 			slot_pick=k
 			scroll=0,{"sel":slot_pick==k,"up":int(e[1]),"tip":[DB.gear_name(who,k,int(e[0])),stat_line(DB.gear_stats(k,int(e[0]),int(e[1]))),Color(DB.RARITY[t])]})
@@ -713,7 +721,8 @@ func hero(u):
 	u.card(b,Color(.04,.06,.2,.85),Color("#6d6488"),1,16)
 	var list=[]
 	if slot_pick<10:
-		u.say("להחליף %s"%(DB.WEAPON[who] if slot_pick==5 else DB.SLOT_NAME[slot_pick]),Vector2(b.end.x-22,b.position.y+26),20,GOLD,1)
+		var action="ללבוש " if int(h.eq[slot_pick][0])<0 else "להחליף "
+		u.say(action+(DB.WEAPON[who] if slot_pick==5 else DB.SLOT_NAME[slot_pick]),Vector2(b.end.x-22,b.position.y+26),20,GOLD,1)
 		for q in goods(3):
 			if q.k!="gear" or q.who!=who or q.slot!=slot_pick:continue
 			if q.at==found_at:list.push_front(q)
@@ -1068,10 +1077,15 @@ func forge(u):
 	faces(u,1300,206)
 	u.say("בחרו פריט מצויד כדי לראות את השדרוג הבא.",Vector2(800,206),20,SOFT)
 	var h=g.S.party[who]
-	if pick<0:pick=5
+	if pick<0 or int(h.eq[pick][0])<0:pick=5
 	for k in 6:
 		var e=h.eq[k]
 		var t=DB.tier_of(int(e[0]))
+		if t<0:
+			var gap=u.square(Vector2(1280-(k%3)*130,340+(k/3)*140),112)
+			u.slot("",gap,"",SOFT)
+			u.say(DB.SLOT_NAME[k],gap.get_center(),18,SOFT)
+			continue
 		u.slot("f%dx"%k,u.square(Vector2(1280-(k%3)*130,340+(k/3)*140),112),DB.gear_icon(who,k,int(e[0])),Color(DB.RARITY[t]),func():pick=k,{"sel":pick==k,"up":int(e[1])})
 	var e=h.eq[pick]
 	var up=int(e[1])
@@ -1206,7 +1220,14 @@ func menu(u):
 			g.store_conf())
 		y+=62
 	for q in [["פחות תנועה ואפקטים","reduce"],["מסך מלא","full"]]:
-		if q[1]=="full" and OS.has_feature("mobile"):continue
+		if q[1]=="full":
+			var browser=g.transfer.bridge()
+			if browser and browser.fullscreen!=null:
+				var active=bool(browser.fullscreen)
+				u.say(q[0],Vector2(1110,y),22,PALE,1)
+				u.button("bfull",Rect2(702,y-29,136,58),"יציאה" if active else "הפעלה",func():browser.toggleFullscreen(),{"sel":active,"size":21})
+				continue
+			if OS.has_feature("mobile"):continue
 		u.say(q[0],Vector2(1110,y),22,PALE,1,235)
 		u.button("b"+q[1],Rect2(702,y-29,136,58),"כן" if g.conf[q[1]] else "לא",func():
 			g.conf[q[1]]=not g.conf[q[1]]
@@ -1330,7 +1351,7 @@ func pick_slot(i:int,how:String,full:bool):
 			if full and i!=int(g.conf.slot):ask("לשמור על המסע שכבר שמור כאן?",[["לשמור",keep],["לא",Callable()]],1)
 			else:keep.call()
 func finale(u):
-	u.draw_rect(Rect2(0,0,1440,810),Color(.03,.04,.16,.88))
+	u.draw_rect(g.screen,Color(.03,.04,.16,.88))
 	for i in 60:
 		var p=Vector2(fposmod(i*197.3,1440),fposmod(i*113.7+u.t*6,810))
 		u.star(p,2.5+2.5*absf(sin(u.t*1.3+i)),Color(1,.92,.65,.3+.6*absf(sin(u.t+i*1.7))))

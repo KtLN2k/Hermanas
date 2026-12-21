@@ -14,6 +14,8 @@ var clock=0.0
 var speed=0.0
 var phase=0.0
 var face=1.0
+var heading=1.0
+var roost=0.0
 var lift=0.0
 var marked=false
 var resting=false
@@ -30,6 +32,7 @@ func spawn(world,kind:int,at:Vector2,guide:bool):
 	clock=rng.randf_range(0,TAU)
 	wait=rng.randf_range(.6,2.5)
 	face=[-1.0,1.0][rng.randi_range(0,1)]
+	heading=face
 	w.stage.add_child(self)
 
 func choose(away:Vector2):
@@ -49,7 +52,7 @@ func tick(dt:float):
 	resting=not marked and (w.g.sky.rain>.55 or w.g.sky.evening>.7) and species in [0,1] and near>200
 	if near<155 and marked:
 		dest=position
-		if absf(delta.x)>4:face=signf(delta.x)
+		if absf(delta.x)>4:heading=signf(delta.x)
 	elif resting:dest=position
 	elif near<128 and not marked and w.run>166 and wait<1.6:
 		choose(-delta.normalized())
@@ -58,16 +61,19 @@ func tick(dt:float):
 		if wait<=0:choose(Vector2.ZERO)
 	if position.distance_to(dest)>1:
 		var gap=dest-position
-		if absf(gap.x)>1:face=signf(gap.x)
-		speed=move_toward(speed,126.0 if near<145 and not marked else 66.0,480*dt)
+		if absf(gap.x)>1:heading=signf(gap.x)
+		var cruise=126.0 if near<145 and not marked else 66.0
+		speed=move_toward(speed,minf(cruise,sqrt(960*gap.length())),480*dt)
 		var next=position.move_toward(dest,speed*dt)
 		phase+=next.distance_to(position)*.097
 		position=next
 	else:speed=move_toward(speed,0,580*dt)
+	face=move_toward(face,heading,dt*9)
+	roost=move_toward(roost,1.0 if resting else 0.0,dt*3)
 	var height=0.0
 	match species:
-		0:height=absf(sin(phase))*minf(16,speed*.23)
-		1:height=0 if resting else 16+sin(clock*4)*4+speed*.28
+		0:height=sin(phase)*sin(phase)*minf(16,speed*.23)
+		1:height=(1-roost)*(16+sin(clock*4)*4+speed*.28)
 		2:height=39+sin(clock*2.8)*12
 		3:height=22+sin(clock*3.6)*6+speed*.13
 	lift=lerpf(lift,height,1-exp(-dt*14))
@@ -76,9 +82,9 @@ func tick(dt:float):
 func oval(pos:Vector2,rx:float,ry:float,angle:float,col:Color,edge:=true):
 	if edge:
 		draw_set_transform(Vector2(0,-lift)+pos*Vector2(face,1),angle*face,Vector2(rx+1.5,ry+1.5))
-		draw_circle(Vector2.ZERO,1,DEEP)
+		draw_circle(Vector2.ZERO,1,DEEP,true,-1,true)
 	draw_set_transform(Vector2(0,-lift)+pos*Vector2(face,1),angle*face,Vector2(rx,ry))
-	draw_circle(Vector2.ZERO,1,col)
+	draw_circle(Vector2.ZERO,1,col,true,-1,true)
 
 func _draw():
 	var glow=K.pic("res://art/ui/fx_glow.png")
@@ -88,12 +94,12 @@ func _draw():
 		draw_texture_rect(glow,Rect2(-63,-84-lift,126,126),false,Color(color,.52))
 	var flap=sin(clock*(14 if species==2 else 11))
 	var breath=sin(clock*2.8)*1.3
-	var blink=resting or fmod(clock,3.7)<.12
+	var blink=maxf(roost,1-smoothstep(.02,.12,absf(fmod(clock,3.7)-.12)))
 	var eye=Vector2(16,-20+breath)
 	match species:
 		0:
 			oval(Vector2(-18,-10),6,6,0,CREAM)
-			for i in [-1,1]:oval(Vector2(7*i+sin(phase)*4*i,-3),7,4,0,Color("#f3bea9"))
+			for i in [-1,1]:oval(Vector2(7*i+sin(phase)*4*i*minf(1,speed/42),-3),7,4,0,Color("#f3bea9"))
 			oval(Vector2(-3,-12),15,12+breath,0,color)
 			for i in 2:
 				var tilt=-.35+i*.5+sin(clock*3+i)*.1-speed*.005
@@ -108,7 +114,7 @@ func _draw():
 			oval(Vector2(4,-9),10,7,0,CREAM,false)
 			oval(Vector2(20,-18+breath),6,2.7,0,Color("#ffb85e"))
 			oval(Vector2(10,-21+breath),10,9,0,color)
-			oval(Vector2(-6,-17),13,6,.35 if resting else .55+flap*.88,Color("#3576b8"))
+			oval(Vector2(-6,-17),13,6,lerpf(.55+flap*.88,.35,roost),Color("#3576b8"))
 			eye=Vector2(14,-22+breath)
 		2:
 			for i in [-1,1]:
@@ -131,8 +137,8 @@ func _draw():
 			oval(Vector2(21,-17+breath),7,5,0,Color("#ffd28c"),false)
 			eye=Vector2(15,-23+breath)
 	if species!=2:
-		oval(eye,2.5,.65 if blink else 3.4,0,DEEP,false)
-		if not blink:oval(eye+Vector2(1,-1),1,1,0,Color.WHITE,false)
+		oval(eye,2.5,lerpf(3.4,.65,blink),0,DEEP,false)
+		if blink<.75:oval(eye+Vector2(face,-1),1,1-blink,0,Color.WHITE,false)
 	draw_set_transform(Vector2.ZERO)
 	if marked:
 		var h=Vector2(0,-76-lift+sin(clock*3)*4)

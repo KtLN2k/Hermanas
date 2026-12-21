@@ -74,12 +74,10 @@ func begin(s:Dictionary,pic:Texture2D):
 	bg=Sprite2D.new()
 	bg.texture=pic
 	bg.position=Vector2(720,405)
-	bg.scale=Vector2.ONE*.93
 	stage.add_child(bg)
 	dim=ColorRect.new()
 	dim.color=Color(.03,.02,.14,0)
-	dim.position=Vector2(-200,-200)
-	dim.size=Vector2(1900,1300)
+	fit_stage()
 	dim.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	stage.add_child(dim)
 	floor_=Node2D.new()
@@ -1143,9 +1141,14 @@ func _process(dt):
 	words=words.filter(func(w):return w.t<1.15)
 	stage.scale=Vector2.ONE*zoom
 	stage.position=Vector2(720,405)-eye*zoom+Vector2(sin(t*83),cos(t*67))*shake
-	var lim=Vector2(744,418.5)*zoom-Vector2(720,405)
+	var lim=((bg.texture.get_size()*bg.scale*zoom-g.screen.size)*.5).max(Vector2.ZERO)
 	var c=(Vector2(720,405)*zoom+stage.position)-Vector2(720,405)
 	stage.position+=c.clamp(-lim,lim)-c
+func fit_stage():
+	var fill=g.screen.size/bg.texture.get_size()
+	bg.scale=Vector2.ONE*maxf(.93,maxf(fill.x,fill.y)*1.035)
+	dim.size=bg.texture.get_size()*bg.scale+Vector2(100,100)
+	dim.position=Vector2(720,405)-dim.size*.5
 func glass(p:Vector2)->Vector2:return p*zoom+stage.position
 # ------------------------------------------------------------------ the glass over the fight
 func paint(u):
@@ -1315,7 +1318,7 @@ func commands(u,list:Array,pick):
 		u.say(b,Vector2(r.end.x-36,r.end.y-42),17,PALE,1,540)
 func spoils(u):
 	var e=1-pow(1-clampf(prize.t*3,0,1),3)
-	u.draw_rect(Rect2(0,0,1440,810),Color(.02,.02,.1,.5*e))
+	u.draw_rect(g.screen,Color(.02,.02,.1,.5*e))
 	var r=Rect2(60,130+30*(1-e),640,540)
 	u.window(r,"ניצחון!",e)
 	if e<.9:return

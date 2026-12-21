@@ -26,7 +26,49 @@ function openFile(done) {
   overlay.hidden = false
   if (navigator.userActivation?.isActive) input.click()
 }
+const coarse = matchMedia('(any-pointer: coarse)')
+const root = document.documentElement
+const full = () => !!(document.fullscreenElement || document.webkitFullscreenElement ||
+  navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches)
+let hintTimer
+function explain() {
+  const hint = byId('hint')
+  hint.textContent = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    ? 'למסך מלא ב־Safari בחרו בשיתוף ואז בהוספה למסך הבית ופתחו מהסמל.'
+    : 'הדפדפן לא אפשר מסך מלא. נסו להוסיף את המשחק למסך הבית ולפתוח אותו משם.'
+  hint.hidden = false
+  clearTimeout(hintTimer)
+  hintTimer = setTimeout(()=>{hint.hidden=true},6500)
+}
+async function immerse() {
+  if (!full()) {
+    const enter = root.requestFullscreen || root.webkitRequestFullscreen
+    if (!enter) return explain()
+    try {
+      await enter.call(root)
+    } catch { return explain() }
+  }
+  try { await screen.orientation?.lock?.('landscape') } catch {}
+}
+async function toggleFullscreen() {
+  const exit = document.exitFullscreen || document.webkitExitFullscreen
+  if (!full()) return immerse()
+  if ((document.fullscreenElement || document.webkitFullscreenElement) && exit) {
+    try { await exit.call(document) } catch {}
+  }
+  canvas.focus()
+}
+function safe(axis) {
+  const style = getComputedStyle(byId('safe'))
+  const sides = axis === 'x' ? [style.paddingLeft,style.paddingRight] : [style.paddingTop,style.paddingBottom]
+  return Math.max(...sides.map(x=>parseFloat(x)||0)) / Math.max(1,axis === 'x' ? innerWidth : innerHeight)
+}
+byId('landscape').onclick=immerse
 window.Hermanas = {
+  get safeX(){return safe('x')},
+  get safeY(){return safe('y')},
+  get fullscreen(){return full()},
+  toggleFullscreen,
   cloud:files.cloud,
   async transfer(id, action, raw, rev, callback) {
     const done = (code, value='', version=0) => callback(id,code,value,version)
@@ -96,9 +138,7 @@ async function start() {
     if (!window.WebAssembly || !window.DecompressionStream || !document.createElement('canvas').getContext('webgl2')) {
       return failed('נדרש דפדפן עדכני עם תמיכה ב־WebGL 2. נסו לפתוח ב־Safari או ב־Chrome.')
     }
-    if (matchMedia('(pointer: coarse)').matches && document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen().then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{})
-    }
+    if (coarse.matches) void immerse()
     byId('track').hidden = false
     message.textContent = 'פותחים את ספר החלומות…'
     window.fetch = gameFetch
@@ -107,7 +147,7 @@ async function start() {
       if (!play.hidden) return
       const p = total ? Math.min(100,Math.floor(current*100/total)) : 0
       byId('light').style.width = p+'%'
-      message.textContent = p>=100 ? 'מעירים את האחיות…' : 'טוענים את עולם החלומות · '+p+'%'
+      message.textContent = p>=100 ? 'פותחים את המחברת…' : 'טוענים את עולם החלומות · '+p+'%'
     },onExit:()=>failed('המשחק נסגר. אפשר להיכנס שוב.')})
     window.fetch = nativeFetch
     byId('splash').hidden = true

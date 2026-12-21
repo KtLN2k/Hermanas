@@ -74,7 +74,8 @@ func glow(p:Vector2,size:float,c:Color,a:float)->Sprite2D:
 func _process(dt):
 	if not visible:return
 	t+=dt
-	back.scale=Vector2.ONE*(.95+.014*sin(t*.16))
+	var fill=get_parent().screen.size/back.texture.get_size()
+	back.scale=Vector2.ONE*maxf(.95,maxf(fill.x,fill.y)*1.025)*(1+.014*sin(t*.16))
 	lily.position=Vector2(1130+sin(t*.7)*34,470+sin(t*1.3)*18)
 	lily.rotation=sin(t*.9)*.1
 	halo.position=lily.position

@@ -15,7 +15,7 @@ func frames(n:int):
 func touch(p:Vector2):
 	for down in [true,false]:
 		var e=InputEventScreenTouch.new()
-		e.position=p
+		e.position=g.glass*p
 		e.index=0
 		e.pressed=down
 		g._input(e)
@@ -68,6 +68,9 @@ func run():
 		g.scr.close()
 	g.S=g.fresh()
 	g.S.flags.intro=1
+	# A pre-prologue save with a full starter set.
+	for h in g.S.party:
+		for slot in 6:h.eq[slot]=[0,0]
 	g.world.refresh()
 	g.S.gear=[[1,2,0,0],[1,3,0,1]]
 	g.gift({"b11":2},"ציוד",[[1,6,0]])

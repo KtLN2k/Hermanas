@@ -12,6 +12,15 @@ const Weather=preload("res://src/realm/weather.gd")
 const Cover=preload("res://src/realm/cover.gd")
 const Journey=preload("res://src/realm/journey_file.gd")
 const Transfer=preload("res://src/realm/transfer.gd")
+var prologue=preload("res://src/realm/prologue.gd").new()
+const BASE=Vector2(1440,810)
+# The camera fills the viewport. Authored menus stay centred in a safe
+# rectangle. All hit tests use the inverse of the same layer transform.
+var view_size=BASE
+var screen=Rect2(Vector2.ZERO,BASE)
+var extra=Vector2.ZERO
+var left_pad=Vector2.ZERO
+var glass=Transform2D.IDENTITY
 var transfer
 var checkpoint=0.0
 var save_failed=false
@@ -28,7 +37,7 @@ var veil=1.0
 var veil_to=0.0
 var veil_text=""
 var busy=false
-var mode="title"          # title, field, fight
+var mode="title"          # title, prologue, field, fight
 var talk=[]
 var talk_at=0
 var talk_t=0.0
@@ -55,12 +64,14 @@ func set_difficulty(level:int):
 	conf.ease=level==0
 	conf.hard=level==2
 	store_conf()
+# -1 is an unarmoured slot. Everyday clothes are drawn by the rig,
+# never sold, upgraded or counted as part of an armour set.
 func fresh()->Dictionary:
 	var party=[]
 	for i in 3:
 		var sk={}
 		for k in DB.START_SKILL[i]:sk[str(k)]=1
-		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
+		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[-1,0],[-1,0],[-1,0],[-1,0],[-1,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
 	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
 func _ready():
 	transfer=Transfer.new(self)
@@ -92,7 +103,34 @@ func _ready():
 	u.add_child(ui)
 	scr=Screens.new()
 	scr.g=self
+	get_viewport().size_changed.connect(resize)
 	title()
+	resize()
+func resize():
+	var size=get_viewport().get_visible_rect().size
+	var safe=Vector2.ZERO
+	var api=transfer.bridge()
+	if api and api.safeX!=null:safe=Vector2(api.safeX,api.safeY)*size
+	layout(size,safe)
+func layout(size:Vector2,safe:=Vector2.ZERO):
+	if size.x<1 or size.y<1:return
+	view_size=size
+	var usable=size-safe*2
+	var factor=maxf(.1,minf(usable.x/BASE.x,usable.y/BASE.y))
+	var inset=(size-BASE*factor)*.5
+	glass=Transform2D(0,Vector2.ONE*factor,0,inset)
+	screen=Rect2(-inset/factor,size/factor)
+	extra=((inset-safe)/factor).max(Vector2.ZERO)
+	left_pad=Vector2(-extra.x,extra.y)
+	ui.get_parent().transform=glass
+	fight.get_parent().transform=glass
+	if cover:cover.transform=glass
+	sky.scale=size/BASE
+	release_stick()
+	drag_id=-1
+	scr.drag=Callable()
+	if not world.m.is_empty():world.fit_camera()
+	if is_instance_valid(fight.bg):fight.fit_stage()
 static func slot_path(i:int)->String:return "user://hermanas-v3.json" if i==0 else "user://hermanas-v3-%d.json"%i
 ## What a saved journey looks like from outside: where, how far, how long ago.
 func path_for(i:int)->String:
@@ -125,6 +163,7 @@ func title():
 	if cover==null:
 		cover=Cover.new()
 		add_child(cover)
+		cover.transform=glass
 	sky.set_biome("night")
 	air("night")
 	music("theme")
@@ -139,14 +178,12 @@ func _process(dt):
 		if checkpoint>=45:store()
 	S.time=float(S.time)+(dt if mode=="field" and scr.name=="" else 0.0)
 	intro+=dt
+	if mode=="prologue":prologue.age+=dt
 	veil=move_toward(veil,veil_to,dt*2.6)
 	if talk.size()>0:talk_t+=dt
 	for q in toasts:q[1]-=dt
 	toasts=toasts.filter(func(q):return q[1]>0)
 	banner[1]=maxf(0,banner[1]-dt)
-	if not locked() and S.flags.get("intro",0)==0 and S.map=="bedroom":
-		S.flags["intro"]=1
-		speak("start",wake)
 	for p in old_tunes.duplicate():
 		p.volume_db-=dt*26
 		if p.volume_db<-50:
@@ -172,28 +209,31 @@ func _notification(what):
 		if scr:scr.drag=Callable()
 
 func _input(e):
+	var point=Vector2.ZERO
+	if e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag:
+		point=glass.affine_inverse()*e.position
 	if e is InputEventMouseMotion:
-		ui.pointer(e.position)
-		if scr.drag.is_valid():scr.drag.call(e.position)
+		ui.pointer(point)
+		if scr.drag.is_valid():scr.drag.call(point)
 	elif e is InputEventMouseButton:
-		ui.pointer(e.position)
+		ui.pointer(point)
 		if e.button_index==MOUSE_BUTTON_LEFT:
-			if e.pressed:tap(e.position)
+			if e.pressed:tap(point)
 			else:scr.drag=Callable()
 		elif e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:back()
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:scr.roll(-1 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1)
 	elif e is InputEventScreenTouch:
 		touch_mode=true
-		ui.pointer(e.position)
+		ui.pointer(point)
 		if e.pressed and not e.canceled:
-			var pad=mode=="field" and not locked() and not world.frozen and e.position.x<380 and e.position.y>440
+			var pad=mode=="field" and not locked() and not world.frozen and point.x<380+left_pad.x and point.y>440+left_pad.y
 			if pad:
 				if stick_id<0:
 					stick_id=e.index
-					stick_from=e.position.clamp(Vector2(100,520),Vector2(280,705))
-					drive_stick(e.position)
+					stick_from=(point-left_pad).clamp(Vector2(106,524),Vector2(280,700))+left_pad
+					drive_stick(point)
 			elif drag_id<0:
-				tap(e.position)
+				tap(point)
 				if scr.drag.is_valid():drag_id=e.index
 		else:
 			if e.index==stick_id:release_stick()
@@ -201,9 +241,9 @@ func _input(e):
 				drag_id=-1
 				scr.drag=Callable()
 	elif e is InputEventScreenDrag:
-		ui.pointer(e.position)
-		if e.index==stick_id:drive_stick(e.position)
-		elif e.index==drag_id and scr.drag.is_valid():scr.drag.call(e.position)
+		ui.pointer(point)
+		if e.index==stick_id:drive_stick(point)
+		elif e.index==drag_id and scr.drag.is_valid():scr.drag.call(point)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		touch_mode=false
 		ui.keyboard=true
@@ -229,10 +269,13 @@ func tap(p:Vector2):
 		if cover:cover.cheer()
 		sound("sfx_start")
 	elif mode=="fight":fight.tap()
-	elif mode=="field" and not locked():world.tap(get_viewport().get_canvas_transform().affine_inverse()*p)
+	elif mode=="field" and not locked():world.tap(get_viewport().get_canvas_transform().affine_inverse()*(glass*p))
 func key(k:int):
 	if mode!="fight" and (busy or (mode=="field" and world.frozen)):return
 	var go=k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_E]
+	if mode=="prologue":
+		if go or k==KEY_LEFT or k==KEY_ESCAPE:prologue.turn(self,k==KEY_ESCAPE)
+		return
 	if popup.size()>0:
 		if k==KEY_C and popup.size()>4:inspect_found()
 		elif go or k==KEY_ESCAPE:close_popup()
@@ -270,6 +313,9 @@ func key(k:int):
 	elif k==KEY_ESCAPE:scr.open("menu")
 func back():
 	if busy:return
+	if mode=="prologue":
+		prologue.turn(self,true)
+		return
 	if scr.name!="":scr.close()
 	elif mode=="fight":fight.back()
 func swap(i:int):
@@ -281,6 +327,7 @@ func swap(i:int):
 # ------------------------------------------------------------------ the drawing order of the glass
 func paint(u):
 	if mode=="title":scr.title(u)
+	elif mode=="prologue":prologue.paint(u)
 	elif mode=="field":scr.hud(u)
 	elif mode=="fight":fight.paint(u)
 	scr.paint(u)
@@ -289,7 +336,7 @@ func paint(u):
 	scr.notes(u)
 	if veil>0:
 		var e=veil*veil*(3-2*veil)
-		u.draw_rect(Rect2(-5,-5,1450,820),Color(.02,.02,.09,e))
+		u.draw_rect(screen.grow(5),Color(.02,.02,.09,e))
 		if veil_text!="" and e>.6:
 			u.say(veil_text,Vector2(720,392),46,Color(1,.9,.65,(e-.6)*2.5))
 			u.divider(Vector2(720,440),460,(e-.6)*2.5)
@@ -308,15 +355,38 @@ func start(resume:bool):
 		scr.load_slots()
 		toast("לא ניתן לקרוא את המסע. בחרו שמירה אחרת או ייבאו גיבוי.")
 		return
-	mode="field"
 	scr.close()
 	scr.page=0
+	if not resume:
+		mode="prologue"
+		prologue.page=0
+		prologue.age=0
+		if cover:cover.visible=false
+		for i in 3:ui.models[i].dress(i,looks(i))
+		prologue.gesture(self)
+		veil_to=0
+		busy=false
+		return
+	await enter_field(true)
+func finish_prologue():
+	if mode!="prologue" or busy:return
+	busy=true
+	veil_to=1
+	sound("sfx_perfect",-9)
+	await get_tree().create_timer(.46).timeout
+	for d in ui.models:d.play(0)
+	await enter_field(false)
+func enter_field(resume:bool):
+	mode="field"
 	world.focus=null
 	arrive(S.map,"",Vector2(S.at[0],S.at[1]) if S.at is Array else null)
 	await get_tree().create_timer(.2).timeout
 	veil_to=0
 	busy=false
 	if resume and S.map=="bedroom" and int(S.seals)>=9:greet()
+	elif S.map=="bedroom" and S.flags.get("intro",0)==0:
+		S.flags["intro"]=1
+		speak("start",wake)
 func travel(to:String,from:String):
 	if busy:return
 	busy=true
@@ -640,6 +710,7 @@ func stats(i:int,trial:Dictionary={})->Dictionary:
 	var sets={}
 	for s in 6:
 		var e=[trial.set,trial.get("up",0)] if trial.get("slot",-1)==s else h.eq[s]
+		if int(e[0])<0:continue
 		sets[int(e[0])]=sets.get(int(e[0]),0)+1
 		var d=DB.gear_stats(s,int(e[0]),int(e[1]))
 		for k in d:o[k]+=d[k]
@@ -713,7 +784,7 @@ func can_pay(cost:Dictionary)->bool:
 func upgrade(i:int,slot:int,set_id:int,level:int)->bool:
 	if i<0 or i>=S.party.size() or slot<0 or slot>=6 or level<0 or level>=DB.MAX_UP:return false
 	var e=S.party[i].eq[slot]
-	if int(e[0])!=set_id or int(e[1])!=level:return false
+	if set_id<0 or int(e[0])!=set_id or int(e[1])!=level:return false
 	var cost=DB.upgrade_cost(set_id,level)
 	if not can_pay(cost):return false
 	S.coins-=cost.coins
@@ -730,7 +801,8 @@ func wear(i:int,gear_at:int):
 	var slot=int(q[2])
 	var old=S.party[i].eq[slot]
 	S.party[i].eq[slot]=[int(q[1]),int(q[3])]
-	S.gear[gear_at]=[i,int(old[0]),slot,int(old[1])]
+	if int(old[0])<0:S.gear.remove_at(gear_at)
+	else:S.gear[gear_at]=[i,int(old[0]),slot,int(old[1])]
 	fill_caps()
 	sound("sfx_equip")
 	if mode=="field":world.refresh()
@@ -933,7 +1005,7 @@ func load_conf():
 	if c.load("user://hermanas-v3.cfg")==OK:for k in conf:conf[k]=c.get_value("a",k,conf[k])
 	conf.slot=clampi(int(conf.slot),0,2)
 	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(int(conf.slot))
-	if conf.full and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if conf.full and not OS.has_feature("web") and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 func store_conf():
 	if not save_path.begins_with("user://hermanas-v3"):return
 	var c=ConfigFile.new()

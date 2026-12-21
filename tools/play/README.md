@@ -9,6 +9,8 @@ godot --headless --export-release Web ../build/index.html
 node tools/play/pack.mjs ../build/index.pck ../build/game.pck
 node tools/play/build.mjs ../build ../web
 node tools/play/test.mjs ../build ../web
+node tools/play/fullscreen-test.mjs
+godot --headless --fixed-fps 60 --script res://tests/dawn.gd
 godot --headless --fixed-fps 60 --script res://tests/portable.gd
 ```
 

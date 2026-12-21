@@ -15,6 +15,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#060b1d;col
 [hidden]{display:none!important}
 canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;direction:ltr}
 main{position:fixed;inset:0;background:radial-gradient(ellipse at center,#18355a 0%,#030818 97%);display:grid;place-items:center;user-select:none}
+main:before{content:"";position:absolute;inset:-25px;background:center/cover url(cover.webp);filter:blur(22px) brightness(.48)}
 section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size;background:center/cover url(cover.webp);box-shadow:0 0 55px 8px #0008}
 section:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 26% 16% at 26% 76%,#071126ad,transparent)}
 #gate{position:absolute;left:5%;width:42%;top:74%;transform:translateY(-50%);text-align:center;text-shadow:0 2px 4px #000,0 1px 12px #000}
@@ -25,8 +26,13 @@ button:before,button:after{content:"✦";font-size:70%;margin:0 1cqw;color:#ffd7
 p{font-weight:bold;font-size:clamp(13px,1.25cqw,22px);margin:1.2cqw 0 0;line-height:1.45}
 #track{margin:auto;width:68%;height:clamp(10px,1cqw,17px);background:#081832;border:1px solid #ffdfa0;border-radius:20px;padding:2px;box-shadow:0 0 14px #021025}
 #light{height:100%;width:0;background:linear-gradient(90deg,#db8a37,#fff6b6);box-shadow:0 0 10px #ffdd85;border-radius:20px;transition:width .2s}
-#rotate{position:absolute;top:calc(100% + 20px);width:100%;text-align:center;display:none}
-@media(orientation:portrait){#rotate{display:block}#gate{top:78%;left:2%;width:46%}p{font-size:13px}button{font-size:16px}}
+#safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#rotate{display:none;position:fixed;inset:0;place-content:center;text-align:center;background:#060b1dec;gap:1rem;padding:10vw;z-index:3}
+#rotate strong{font-size:clamp(22px,5vw,36px)}
+#rotate p{font-size:17px}
+#rotation{margin:auto;width:98px;height:58px;transform:rotate(-12deg);border:4px solid #ffdd93;border-radius:12px;box-shadow:0 0 28px #f2a94b4d;background:center/cover url(cover.webp)}
+#hint{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:84vw;background:#090f28f5;border:1px solid #dbb871;border-radius:18px;padding:10px 20px;text-align:center;z-index:4;pointer-events:none}
+@media(orientation:portrait) and (any-pointer:coarse){#rotate{display:grid}#gate{top:78%;left:2%;width:46%}button{font-size:16px}}
 #picker{position:fixed;inset:0;display:grid;place-content:center;gap:22px;background:#08142bec}
 </style>
 </head>
@@ -39,9 +45,12 @@ p{font-weight:bold;font-size:clamp(13px,1.25cqw,22px);margin:1.2cqw 0 0;line-hei
 <div id="track" hidden><div id="light"></div></div>
 <p id="message" role="status" aria-live="polite"></p>
 </div>
-<p id="rotate">כדאי לסובב את הטאבלט לרוחב</p>
+
 </section>
 </main>
+<div id="safe"></div>
+<div id="rotate" role="status"><span id="rotation" aria-hidden="true"></span><strong>סובבו את המכשיר לרוחב</strong><p>כך תוכלו לראות את כל האחיות ולהגיע לכפתורי המשחק בשתי ידיים.</p><button id="landscape">מסך מלא לרוחב</button></div>
+<p id="hint" role="status" hidden></p>
 <div id="picker" hidden><button id="choose">בחירת קובץ שמירה</button><button id="cancel">ביטול</button></div>
 <noscript>יש להפעיל JavaScript בדפדפן כדי לשחק</noscript>
 <script src="index.js"></script>
