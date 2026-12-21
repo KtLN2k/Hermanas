@@ -74,6 +74,7 @@ var shake=0.0
 var reveal=0.0
 var frozen=false
 var camp=[]
+var shadows
 var glance=3.0
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -116,6 +117,8 @@ func open(name:String,from:="",at=null):
 		base.add_child(w)
 	if not m.safe and float(m.dark)<.05 or name=="village":
 		top.add_child(sheet_of(size,CLOUD,{"area":size}))
+	shadows=GroundShadows.new()
+	base.add_child(shadows)
 	prints=Footprints.new()
 	base.add_child(prints)
 	var mats={}
@@ -228,6 +231,9 @@ func add_prop(p:Array,mats:Dictionary)->Sprite2D:
 	else:
 		s.offset=Vector2(0,-h*.465)
 		stage.add_child(s)
+		if h*s.scale.y>106 and (k.has("sway") or k.has("door")):
+			var wide=s.texture.get_width()*s.scale.x
+			shadows.add(s.position,wide,h*s.scale.y,k.has("door"))
 		if h*s.scale.y>150:tall.append([s,Rect2(s.position+Vector2(-s.texture.get_width()*.36*s.scale.x,-h*.86*s.scale.y),Vector2(s.texture.get_width()*.72,h*.78)*s.scale)])
 	if k.has("sway"):
 		if not mats.has(p[0]):mats[p[0]]=K.shader("shader_type canvas_item;uniform float sway=0.012;void vertex(){float k=(1.0-UV.y);VERTEX.x+=k*k*sway*300.0*(sin(TIME*1.1+MODEL_MATRIX[3].x*0.01)+0.4*sin(TIME*2.9+MODEL_MATRIX[3].y*0.02));}",{"sway":k.sway})
@@ -1099,3 +1105,18 @@ class Doorway extends Node2D:
 			draw_colored_polygon(o,Color(.25,.1,.12,al*.85))
 			var n=PackedVector2Array([c+Vector2(-11,-8)*k,c+Vector2(0,3)*k,c+Vector2(11,-8)*k,c+Vector2(11,-4)*k,c+Vector2(0,8)*k,c+Vector2(-11,-4)*k])
 			draw_colored_polygon(n,Color(1,.88,.45,al))
+
+# One static draw list under the whole depth-sorted cast. No extra
+# screen copies, physics bodies or per-prop lights on mobile.
+class GroundShadows extends Node2D:
+	var shapes=[]
+	func add(origin:Vector2,width:float,height:float,house:bool):
+		var radius=Vector2(width*.64,height*.14)
+		if not house:radius.x*=.82
+		shapes.append([Rect2(origin-radius+Vector2(height*.12,2),radius*2),.49 if house else .34])
+		var contact=Vector2(width*(.46 if house else .23),height*.064)
+		shapes.append([Rect2(origin-contact,contact*2),.57])
+		queue_redraw()
+	func _draw():
+		var shade=preload("res://art/ui/fx_glow.png")
+		for item in shapes:draw_texture_rect(shade,item[0],false,Color(.09,.045,.18,item[1]))

@@ -1,5 +1,6 @@
 extends RefCounted
 ## New journeys only. Each turn of the notebook is deliberate, even on touch.
+const Scenery=preload("res://src/realm/scenery.gd")
 const DB=preload("res://src/realm/db.gd")
 const GOLD=Color("#ffda8b")
 const INK=Color("#101638")
@@ -10,6 +11,7 @@ const PAGES=[
 	[2,"יש שם כוכב קטן! בואו נבקש יחד שהוא ימצא את הדרך הביתה.","לבקש משאלה","wish"]]
 var page=0
 var age=0.0
+var room:Texture2D
 
 func turn(g,skip:=false):
 	if g.busy or g.mode!="prologue":return
@@ -19,7 +21,7 @@ func turn(g,skip:=false):
 	if age<.2:return
 	page+=1
 	age=0
-	g.sound("sfx_open",-8)
+	g.sound("sfx_leaf%d"%page,-5)
 	gesture(g)
 
 func gesture(g):
@@ -66,12 +68,17 @@ func notebook(u,p:Vector2,t:float):
 func paint(u):
 	var g=u.g
 	var t=0.0 if g.conf.reduce else u.t
-	var size=Vector2(1440,810)*maxf(g.screen.size.x/1440,g.screen.size.y/810)
-	u.pic("arena/lanterns.webp",Rect2(Vector2(720,405)-size*.5,size),Color("#857cb0"))
-	u.draw_rect(g.screen,Color(.04,.03,.14,.26))
-	for j in 31:
+	if room==null:room=Scenery.backdrop("bedroom")
+	var r=Scenery.fill(room,g.screen)
+	u.draw_texture_rect(room,r,false,Color("#e9def5"))
+	u.draw_rect(g.screen,Color(.05,.025,.14,.13))
+	# Warmth from the bedside lamp and a cooler pool of light at the window.
+	var lamp=r.position+r.size*Vector2(.67,.39)
+	u.pic("res://art/ui/fx_glow.png",u.square(lamp,315+sin(t*2.4)*13),Color(1,.69,.33,.43))
+	for j in 18:
 		var q=Vector2(42+fposmod(227*j+t*4,1360),132+fposmod(83*j-t*7,398))
 		u.star(q,2+j%4,Color(GOLD,.48+.24*sin(j+t*2)))
+	u.pic("res://art/ui/fx_glow.png",Rect2(305,-100,830,319),Color(.04,.035,.15,.78))
 	u.say("ערב אחד, לפני השינה",Vector2(720,62),38,GOLD)
 	u.divider(Vector2(720,107),410,.85)
 	u.button("skip",Rect2(56,42,175,65),"דילוג",func():turn(g,true))
@@ -82,7 +89,13 @@ func paint(u):
 		u.model(i,foot,2.16,[1,7,0][i],tint)
 	notebook(u,Vector2(720,504),t)
 	u.zone("book",Rect2(555,390,330,180),func():turn(g),"")
-	u.card(Rect2(135,584,1170,194),Color(INK,.96),GOLD,2,24,Color(0,0,0,.45),12)
+	u.card(Rect2(135,584,1170,194),Color(INK,.95),GOLD,2,24,Color(0,0,0,.54),18)
+	u.card(Rect2(142,591,1156,180),Color.TRANSPARENT,Color(GOLD,.29),1,18)
+	for side in [-1,1]:
+		var start=Vector2(720+side*86,611)
+		u.draw_line(start,start+Vector2(side*140,0),Color(GOLD,.48),1.5,true)
+		u.star(start,5,GOLD)
+		u.star(start+Vector2(side*147,0),3.2,GOLD)
 	u.say(DB.SIS[row[0]],Vector2(720,609),25,GOLD)
 	u.say(row[1],Vector2(720,652),28,Color("#fff5e4"),0,1110)
 	for j in 4:u.star(Vector2(1202-j*29,725),10,GOLD if j<=page else Color("#54587d"))

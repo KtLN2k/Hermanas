@@ -1,5 +1,6 @@
 extends Node2D
 ## Hermanas • Dreams. The root: holds the story so far, moves between places, opens windows, plays the music.
+const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
@@ -26,7 +27,7 @@ var checkpoint=0.0
 var save_failed=false
 var save_path="user://hermanas-v3.json"
 var S={}
-var conf={"music":.8,"sound":.9,"reduce":false,"ease":false,"hard":false,"full":false,"slot":0}
+var conf={"music":.8,"sound":.9,"clicks":.72,"reduce":false,"ease":false,"hard":false,"full":false,"slot":0}
 var world
 var fight
 var ui
@@ -51,6 +52,13 @@ var stick_id=-1
 var stick_from=Vector2.ZERO
 var banner=["",0.0]
 var players={}
+var cue_count=0
+var last_cue={}
+var dynamics=RandomNumberGenerator.new()
+var mix_time=0.0
+const MENU_CUES=["sfx_open","sfx_page","sfx_start","sfx_leaf1","sfx_leaf2","sfx_leaf3"]
+const SOFT="res://music/soft/"
+
 var tune=""
 var tune_player
 var old_tunes=[]
@@ -184,13 +192,18 @@ func _process(dt):
 	for q in toasts:q[1]-=dt
 	toasts=toasts.filter(func(q):return q[1]>0)
 	banner[1]=maxf(0,banner[1]-dt)
+	# Crossfade perceptually without restarting the score when a menu opens.
+	mix_time+=dt
 	for p in old_tunes.duplicate():
-		p.volume_db-=dt*26
-		if p.volume_db<-50:
+		p.volume_linear=move_toward(p.volume_linear,0.0,dt*.36)
+		if p.volume_linear<.0004 or conf.music<=.001:
 			old_tunes.erase(p)
 			p.queue_free()
 	if air_player:air_player.volume_db=move_toward(air_player.volume_db,linear_to_db(maxf(.0001,conf.sound))-(15.0 if mode=="field" else 60.0),dt*(20 if mode=="field" else 40))
-	if tune_player:tune_player.volume_db=move_toward(tune_player.volume_db,linear_to_db(maxf(.0001,conf.music))-7-(5 if talk.size()>0 else 0),dt*30)
+	if tune_player:
+		var target=conf.music*db_to_linear(-4.0-(4.0 if not talk.is_empty() else 2.0 if scr.name!="" else 0.0))
+		tune_player.volume_linear=lerpf(tune_player.volume_linear,target,1.0-exp(-dt*(6 if target<tune_player.volume_linear else 3)))
+		if conf.music<=.001:tune_player.volume_linear=0.0
 # ------------------------------------------------------------------ input
 func release_stick():
 	stick_id=-1
@@ -375,6 +388,7 @@ func finish_prologue():
 	sound("sfx_perfect",-9)
 	await get_tree().create_timer(.46).timeout
 	for d in ui.models:d.play(0)
+	prologue.room=null
 	await enter_field(false)
 func enter_field(resume:bool):
 	mode="field"
@@ -434,7 +448,7 @@ func say(rows:Array,then:=Callable()):
 	talk_at=0
 	talk_t=0
 	talk_done=then
-	sound("sfx_open",-12)
+	sound("sfx_page",-8)
 	speaking()
 ## the one who speaks moves with her words: the leader talks, waves, wonders, gasps
 func speaking():
@@ -460,7 +474,7 @@ func next_line():
 		return
 	talk_at+=1
 	talk_t=0
-	sound("sfx_open",-14)
+	sound("sfx_page",-10)
 	if talk_at>=talk.size():end_talk()
 	else:speaking()
 func end_talk():
@@ -880,10 +894,10 @@ func begin(spec:Dictionary):
 	world.halt()
 	busy=true
 	if S.map.begins_with("lair_") or S.map in ["mines"]:spec.arena=S.map
-	var pic=K.pic("arena/%s.webp"%spec.arena)
+	var pic=Scenery.backdrop(spec.arena)
 	sound("sfx_battle")
-	world.shake=8
-	scr.flash=1.0
+	world.shake=0 if conf.reduce else 5
+	scr.flash=0 if conf.reduce else .46
 	music("boss2" if spec.has("boss") else "battle")
 	await get_tree().create_timer(.28).timeout
 	veil_to=1
@@ -1033,30 +1047,39 @@ func air(biome:String):
 	air_player.play()
 func music(n:String):
 	if tune==n:return
-	tune=n
+	var path=SOFT+n+(".wav" if n=="victory" else ".ogg")
+	if not ResourceLoader.exists(path):return
 	if tune_player:old_tunes.append(tune_player)
-	if not ResourceLoader.exists("res://music/%s.wav"%n):
-		tune_player=null
-		return
+	tune=n
+	var stream=load(path)
+	if stream is AudioStreamOggVorbis:stream.loop=true
 	tune_player=AudioStreamPlayer.new()
-	var s=load("res://music/%s.wav"%n)
-	if s is AudioStreamWAV and n!="victory":
-		s.loop_mode=AudioStreamWAV.LOOP_FORWARD
-		s.loop_end=int(s.get_length()*s.mix_rate)
-	tune_player.stream=s
-	tune_player.volume_db=-30
+	tune_player.stream=stream
+	tune_player.volume_linear=0
 	add_child(tune_player)
 	tune_player.play()
+
 func sound(n:String,db:=0.0):
-	if conf.sound<=.01:return
-	var path="res://music/%s.wav"%n
-	if not ResourceLoader.exists(path):return
+	# A button and the menu it opens can both request a click. Coalesce
+	# them and leave some space between rapid dialog / multi-hit cues.
+	cue_count+=1
+	var menu=n in MENU_CUES
+	var volume=float(conf.sound)*(float(conf.clicks) if menu else 1.0)
+	if volume<=.001:return
+	var key="paper" if n in ["sfx_page","sfx_open"] else n
+	var delay=.095 if menu else .063 if n in ["sfx_hit","sfx_magic","sfx_coin","sfx_slash"] else .034
+	if mix_time-last_cue.get(key,-1.0)<delay:return
 	if not players.has(n):
+		var path=SOFT+n+".wav"
+		if not ResourceLoader.exists(path):path="res://music/%s.wav"%n
+		if not ResourceLoader.exists(path):return
 		var p=AudioStreamPlayer.new()
 		p.stream=load(path)
-		p.max_polyphony=4
+		p.max_polyphony=1 if menu else 2
 		add_child(p)
 		players[n]=p
-	players[n].volume_db=linear_to_db(conf.sound)-5+db
-	players[n].pitch_scale=randf_range(.96,1.05)
-	players[n].play()
+	var player=players[n]
+	last_cue[key]=mix_time
+	player.volume_db=linear_to_db(volume)-4+db
+	player.pitch_scale=dynamics.randf_range(.955,1.045) if n in ["sfx_step","sfx_open","sfx_hit","sfx_slash","sfx_page"] else 1.0
+	player.play()

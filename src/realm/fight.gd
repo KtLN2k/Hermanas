@@ -1,5 +1,6 @@
 extends Node2D
 ## A fight, seen from the side. Sisters on the right, creatures on the left, everything moves with weight and comes back to its place.
+const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
@@ -75,6 +76,8 @@ func begin(s:Dictionary,pic:Texture2D):
 	bg.texture=pic
 	bg.position=Vector2(720,405)
 	stage.add_child(bg)
+	if s.arena.begins_with("lair_"):bg.set_meta("lair",true)
+	Scenery.new().attach(bg,s.arena,g.conf.reduce)
 	dim=ColorRect.new()
 	dim.color=Color(.03,.02,.14,0)
 	fit_stage()
@@ -595,10 +598,11 @@ func power(u,n:int,v,me):
 	await wait(.2)
 	rest(u)
 func flash(a:float):
+	if g.conf.reduce:return
 	var r=ColorRect.new()
-	r.color=Color(1,.97,.86,a*.6)
-	r.size=Vector2(1900,1300)
-	r.position=Vector2(-200,-200)
+	r.color=Color(1,.92,.79,a*.33)
+	r.size=dim.size
+	r.position=dim.position
 	r.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	stage.add_child(r)
 	var w=r.create_tween()
@@ -762,7 +766,11 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 	if crit:
 		FX.play(sky,"act_7",mid(v),{"size":260,"fps":28*pace()})
 		shake=maxf(shake,9)
-	if not sim:recoil(v,d/v.max)
+	if not sim:
+		if not g.conf.reduce and d>=1:
+			var hue=Color(DB.EL_TINT.get(el,"#ffc584" if v.side==0 else "#ffe3a6"))
+			Scenery.contact(sky,mid(v),hue,crit or q==2,v.side==1,pace())
+		recoil(v,d/v.max)
 	if a.side==0:
 		for k in ["weak","slow","poison","mark","sleep"]:
 			if e.has(k) and v.hp>0 and (k!="sleep" or not v.boss or randf()<.35):

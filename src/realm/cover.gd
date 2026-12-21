@@ -1,10 +1,10 @@
 extends CanvasLayer
 ## The opening picture: the three sisters under the moon of the lantern forest.
+const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const Doll=preload("res://src/realm/doll.gd")
 ## little things each sister does while the title waits
 const HABITS=[["wave","think","look","stretch","wish","fidget0"],["wave","look","stretch","spin","fidget1","back2"],["wave","look","stretch","aimup","fidget2","jump"]]
-const LIVE=true
 var dolls=[]
 var next=[]
 var bugs=[]
@@ -14,13 +14,14 @@ var back
 var t=0.0
 var lily
 var halo
-var girls=[]
+
 func _ready():
 	layer=1
 	back=Sprite2D.new()
-	back.texture=K.pic("arena/lanterns.webp")
+	back.texture=Scenery.backdrop("lanterns")
 	back.position=Vector2(720,405)
 	add_child(back)
+	Scenery.new().attach(back,"lanterns",get_parent().conf.reduce)
 	for p in [[Vector2(1078,70),520,Color(.75,.82,1),.5],[Vector2(720,520),1000,Color(.5,.62,1),.3],[Vector2(230,300),420,Color(1,.72,.35),.4],[Vector2(1215,300),420,Color(1,.72,.35),.4]]:glow(p[0],p[1],p[2],p[3])
 	for c in CAST:
 		var s=Sprite2D.new()
@@ -29,30 +30,16 @@ func _ready():
 		s.scale=Vector2(1.9,.52)*c[3]
 		s.modulate=Color(.02,.02,.12,.85)
 		add_child(s)
-		var d=Sprite2D.new()
-		d.texture=K.pic("hd/%d_%d.webp"%[c[0],c[1]])
-		d.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		d.hframes=4
-		d.vframes=2
-		d.frame=c[4]
-		d.offset=Vector2(0,-164)
-		d.position=c[2]
-		d.scale=Vector2.ONE*c[3]
-		d.material=K.alive({"breathe":.011,"sway":.0035,"seed":c[0]*2.1,"pace":1.9})
-		add_child(d)
-		girls.append(d)
-		if LIVE:
-			d.visible=false
-			var l=Doll.new()
-			l.scale=Vector2.ONE*c[3]*1.62
-			l.dress(c[0],[c[1],c[1],c[1],c[1],c[1],c[1]])
-			l.position=c[2]+Vector2(0,6)
-			l.dir=[0,1,7][c[0]]
-			l.yaw=l.goal()
-			add_child(l)
-			dolls.append(l)
-			next.append(1.2+c[0]*1.7)
-	for i in 34:
+		var l=Doll.new()
+		l.scale=Vector2.ONE*c[3]*1.62
+		l.dress(c[0],[c[1],c[1],c[1],c[1],c[1],c[1]])
+		l.position=c[2]+Vector2(0,6)
+		l.dir=[0,1,7][c[0]]
+		l.yaw=l.goal()
+		add_child(l)
+		dolls.append(l)
+		next.append(1.2+c[0]*1.7)
+	for i in 12:
 		var f=glow(Vector2(randf_range(40,1400),randf_range(260,780)),randf_range(16,34),Color(1,.9,.55),0)
 		f.set_meta("seed",randf()*20)
 		bugs.append(f)
@@ -73,6 +60,7 @@ func glow(p:Vector2,size:float,c:Color,a:float)->Sprite2D:
 	return s
 func _process(dt):
 	if not visible:return
+	if get_parent().conf.reduce:dt=0.0
 	t+=dt
 	var fill=get_parent().screen.size/back.texture.get_size()
 	back.scale=Vector2.ONE*maxf(.95,maxf(fill.x,fill.y)*1.025)*(1+.014*sin(t*.16))

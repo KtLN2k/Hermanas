@@ -1,5 +1,6 @@
 extends RefCounted
 ## Every window of the game. Each one is painted from the state, so nothing can go stale.
+const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
@@ -52,6 +53,7 @@ func open(n:String,a:=""):
 	g.sound("sfx_open",-8)
 	if n=="shop" and a=="smith":tab=0
 func close():
+	portrait_garden=null
 	g.ui.clear_focus()
 	g.drag_id=-1
 	if name!="":g.sound("sfx_open",-14)
@@ -628,10 +630,11 @@ func bag(u):
 # ------------------------------------------------------------------ equipment
 ## A full party view. Who is selected here and who leads on the map are distinct
 ## until the player confirms, so browsing cannot accidentally switch the party.
+var portrait_garden:Texture2D
 func sisters(u):
 	var box=g.screen
-	var cover_size=g.BASE*maxf(box.size.x/g.BASE.x,box.size.y/g.BASE.y)
-	u.pic("arena/lanterns.webp",Rect2(box.get_center()-cover_size*.5,cover_size))
+	if portrait_garden==null:portrait_garden=Scenery.backdrop("grove")
+	u.draw_texture_rect(portrait_garden,Scenery.fill(portrait_garden,box),false)
 	u.draw_rect(box,Color(.04,.05,.18,.29))
 	for j in 32:
 		var a=1.0-j/32.0
@@ -1212,13 +1215,14 @@ func menu(u):
 	for i in actions.size():
 		u.button("action%d"%i,Rect2(304,169+i*74,330,61),actions[i][0],actions[i][1],{"size":23})
 	u.say("צליל, תצוגה וקושי",Vector2(1110,165),25,GOLD,1)
-	var y=216
-	for q in [["מוזיקה","music"],["צלילים","sound"]]:
-		u.say(q[0],Vector2(1110,y),22,PALE,1)
+	var y=205
+	for q in [["מוזיקה","music"],["אפקטים","sound"],["לחיצות","clicks"]]:
+		u.say(q[0],Vector2(1110,y),21,PALE,1)
+		u.say("%d%%"%roundi(100*g.conf[q[1]]),Vector2(680,y),16,SOFT)
 		slider(u,"s"+q[1],Rect2(716,y-9,245,18),g.conf[q[1]],func(v):
 			g.conf[q[1]]=v
 			g.store_conf())
-		y+=62
+		y+=51
 	for q in [["פחות תנועה ואפקטים","reduce"],["מסך מלא","full"]]:
 		if q[1]=="full":
 			var browser=g.transfer.bridge()

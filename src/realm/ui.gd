@@ -16,6 +16,7 @@ var down_id=""
 var styles={}
 var t=0.0
 var pulse={}
+var focus_heat={}
 var tip=null
 var focus_id=""
 var keyboard=false
@@ -45,7 +46,7 @@ func navigate(k:int,go:bool):
 	var index=focus_index(items)
 	var z=items[index]
 	if go:
-		if z.id in ["smusic","ssound"]:return
+		if z.id in ["smusic","ssound","sclicks"]:return
 		invoke(z)
 		return
 	if k in [KEY_PAGEUP,KEY_PAGEDOWN]:
@@ -56,7 +57,7 @@ func navigate(k:int,go:bool):
 	else:
 		var axis={KEY_LEFT:Vector2.LEFT,KEY_A:Vector2.LEFT,KEY_RIGHT:Vector2.RIGHT,KEY_D:Vector2.RIGHT,KEY_DOWN:Vector2.DOWN,KEY_S:Vector2.DOWN,KEY_W:Vector2.UP,KEY_UP:Vector2.UP}.get(k,Vector2.ZERO)
 		if axis==Vector2.ZERO:return
-		if z.id in ["smusic","ssound"] and axis.x!=0:
+		if z.id in ["smusic","ssound","sclicks"] and axis.x!=0:
 			var option=z.id.substr(1)
 			g.conf[option]=clampf(g.conf[option]+axis.x*.05,0,1)
 			g.store_conf()
@@ -79,8 +80,9 @@ func invoke(z):
 	down_id=z.id
 	pulse[z.id]=t
 	if z.act.is_valid():
-		if z.snd!="":g.sound(z.snd,-8)
+		var before=g.cue_count
 		z.act.call()
+		if z.snd!="" and before==g.cue_count:g.sound(z.snd,-8)
 
 var models=[]
 var seen_at=[-1.0,-1.0,-1.0]
@@ -145,7 +147,7 @@ func _draw():
 				over=focus_id
 				var border=z.r.grow(4)
 				card(border,Color.TRANSPARENT,Color("#fff3aa"),3,16)
-				if z.id in ["smusic","ssound"]:say("%d%%"%roundi(100*g.conf[z.id.substr(1)]),border.position+Vector2(48,24),18)
+				if z.id in ["smusic","ssound","sclicks"]:say("%d%%"%roundi(100*g.conf[z.id.substr(1)]),border.position+Vector2(48,24),18)
 	if over==null:
 		for i in range(zones.size()-1,-1,-1):
 			if zones[i].r.has_point(mouse):
@@ -163,6 +165,13 @@ func press(p:Vector2)->bool:
 	return false
 func zone(id:String,r:Rect2,act:=Callable(),snd:="sfx_open"):zones.append({"id":id,"r":r,"act":act,"snd":snd})
 func hot(id:String)->bool:return over==id
+func warmth(id:String,active:bool)->float:
+	if id=="" or g.conf.reduce:return 0.0
+	var heat=focus_heat.get(id,0.0)
+	heat=move_toward(heat,float(active),minf(get_process_delta_time(),.06)*(8 if active else 5))
+	if heat>0:focus_heat[id]=heat
+	else:focus_heat.erase(id)
+	return heat
 # ------------------------------------------------------------------ words
 ## In a Hebrew line a sign belongs on the left of its number; an invisible mark keeps it there.
 var marks={}
@@ -296,7 +305,10 @@ func button(id:String,r:Rect2,text:String,act:Callable,o:={})->bool:
 	var h=hot(id) and on
 	var sel=o.get("sel",false)
 	var p=1.0-clampf((t-pulse.get(id,-9))*6,0,1)
-	var q=r.grow(-2*p+(1.5 if h else 0.0))
+	var heat=warmth(id,h)
+	var q=r.grow(0 if g.conf.reduce else -3*p+heat*1.8)
+	if heat>0:
+		draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),r.grow_individual(25,18,25,18),false,Color(1,.77,.38,.28*heat))
 	nine("pill_on" if h or sel else "pill",q,1.0 if on else .45)
 	var x=q.get_center().x
 	var size=o.get("size",22)
@@ -314,7 +326,14 @@ func slot(id:String,r:Rect2,icon:String,tint:Color,act:=Callable(),o:={}):
 	var sel=o.get("sel",false)
 	card(r,Color("#101a45") if not sel else Color("#26357c"),Color("#ffe09a") if sel else tint if h else tint.darkened(.28),3 if sel or h else 2,12,Color(tint,.5) if sel or h else Color(0,0,0,.35),9 if sel or h else 4)
 	card(Rect2(r.position+Vector2(4,4),Vector2(r.size.x-8,r.size.y*.42)),Color(1,1,1,.05),Color.TRANSPARENT,0,9)
-	if icon!="":pic(icon,r.grow(-r.size.x*.07),Color(1,1,1,o.get("a",1.0)))
+	if icon!="":
+		var heat=warmth(id,h)
+		var press=0.0 if g.conf.reduce else 1.0-clampf((t-pulse.get(id,-9))*7,0,1)
+		draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),r.grow(-3),false,Color(tint,.16+.15*heat))
+		pic(icon,r.grow(r.size.x*(-.07+.034*heat-.04*press)),Color(1,1,1,o.get("a",1.0)))
+		if sel or h:
+			for dir in [-1,1]:
+				star(r.get_center()+Vector2(dir*r.size.x*.48,0),4,tint.lightened(.4))
 	if o.get("n",0)>1:say(str(o.n),r.end-Vector2(r.size.x*.17,r.size.y*.16),int(r.size.x*.24),Color.WHITE)
 	if o.get("up",0)>0:say("+%d"%o.up,r.position+Vector2(r.size.x*.24,r.size.y*.17),int(r.size.x*.23),Color("#ffe07a"))
 	if o.get("new",false):draw_circle(Vector2(r.end.x-9,r.position.y+9),6,Color("#ff5f7d"))
