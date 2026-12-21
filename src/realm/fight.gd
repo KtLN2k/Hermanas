@@ -89,7 +89,7 @@ func begin(s:Dictionary,pic:Texture2D):
 		var d=Doll.new()
 		d.fighting=true
 		d.lively=false
-		d.dress(i,g.looks(i))
+		d.dress(i,g.looks(i),int(g.S.party[i].eq[5][1]))
 		d.snap_facing(W)
 		d.scale=Vector2.ONE*(1.42+(HOME[i].y-560)*.0007)
 		d.position=HOME[i]+Vector2(560,0)

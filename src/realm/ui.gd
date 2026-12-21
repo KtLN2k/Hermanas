@@ -1,5 +1,6 @@
 extends Node2D
 ## The pen: everything on the glass is drawn fresh each frame; whatever can be pressed registers itself while being drawn.
+const Doll=preload("res://src/realm/doll.gd")
 const K=preload("res://src/realm/kit.gd")
 const GOLD=Color("#f3cf7e")
 const PALE=Color("#f7efd9")
@@ -81,7 +82,43 @@ func invoke(z):
 		if z.snd!="":g.sound(z.snd,-8)
 		z.act.call()
 
+var models=[]
+var seen_at=[-1.0,-1.0,-1.0]
+# Reuse three jointed rigs. Their draw order here matters: the speaking sister
+# stands in front of the other two, behind the text box.
+func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
+	var d=models[i]
+	var gear=g.looks(i)
+	var up=int(g.S.party[i].eq[5][1])
+	var first=seen_at[i]<0 or t-seen_at[i]>.16
+	var change=d.wear!=gear or d.polish!=up
+	if first or change:
+		d.dress(i,gear,up)
+		d.snap_facing(dir)
+		d.last=null
+		d.cloth=Vector2.ZERO
+		d.hair=Vector2.ZERO
+		d.cloth_v=Vector2.ZERO
+		d.hair_v=Vector2.ZERO
+		if change and not first and g.scr.name=="hero" and not g.conf.reduce:
+			d.act("nod",1.2)
+	d.dir=dir
+	d.light=tint
+	d.advance(minf(t-seen_at[i],.04))
+	seen_at[i]=t
+	if g.talk.size()>0 and g.talk[g.talk_at][0]==str(i) and g.talk_t*42<g.talk[g.talk_at][1].length():
+		d.P[Doll.MOUTH]=.15+.63*absf(sin(g.talk_t*12.5))
+		d.P[Doll.HT]+=1.8*sin(g.talk_t*4.3)
+		d.P[Doll.NOD]+=2.5*sin(g.talk_t*6.3)
+	d.paint(self,Transform2D(0,Vector2.ONE*size,0,foot))
 func _ready():
+	for i in 3:
+		var d=Doll.new()
+		d.hide()
+		d.lively=false
+		d.set_process(false)
+		add_child(d)
+		models.append(d)
 	font=load("res://fonts/NotoSansHebrew-Bold.ttf")
 	font.fallbacks=[load("res://fonts/NotoSans-Bold.ttf")]
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -224,10 +261,10 @@ func round_pic(tex:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 ## A sister's face, taken from the outfit she is really wearing.
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
 	draw_circle(at,rad+4,Color("#1a2452"))
-	var tex=K.pic("hd/%d_%d.webp"%[who,int(g.S.party[who].eq[1][0])])
+	var tex=K.pic("hd/%d_%d.webp"%[who,int(g.S.party[who].eq[0][0])])
 	var sz=tex.get_size()
-	var c=[Vector2(176,112),Vector2(176,124),Vector2(174,154)][who]
-	var h=86.0
+	var c=[Vector2(176,112),Vector2(176,124),Vector2(176,169)][who]
+	var h=68.0
 	draw_circle(at,rad,[Color("#2b4a8e"),Color("#7a2f64"),Color("#2f6b4a")][who])
 	round_pic(tex,at,rad,Rect2((c-Vector2(h,h))/sz,Vector2(h,h)*2/sz),Color(.5,.5,.6) if grey else Color.WHITE)
 	draw_arc(at,rad+1.5,0,TAU,48,Color("#ffe6a0") if on else Color("#c99a4a"),4.0 if on else 3.0,true)

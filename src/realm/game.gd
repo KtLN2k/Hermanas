@@ -195,7 +195,8 @@ func drive_stick(p:Vector2):
 func tap(p:Vector2):
 	if mode!="fight" and (busy or (mode=="field" and world.frozen)):return
 	if popup.size()>0:
-		close_popup()
+		if popup.size()>4 and scr.FOUND_GEAR.has_point(p):inspect_found()
+		else:close_popup()
 		return
 	if talk.size()>0:
 		next_line()
@@ -211,13 +212,14 @@ func key(k:int):
 	if mode!="fight" and (busy or (mode=="field" and world.frozen)):return
 	var go=k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_E]
 	if popup.size()>0:
-		if go or k==KEY_ESCAPE:close_popup()
+		if k==KEY_C and popup.size()>4:inspect_found()
+		elif go or k==KEY_ESCAPE:close_popup()
 	elif talk.size()>0:
 		if go:next_line()
 		elif k==KEY_ESCAPE:end_talk()
 	elif mode=="fight":fight.key(k,go)
 	elif scr.name!="":
-		if k==KEY_ESCAPE or (k==KEY_H and scr.name=="controls") or {"bag":KEY_I,"hero":KEY_C,"tree":KEY_K,"map":KEY_M,"journal":KEY_J,"controls":KEY_F1}.get(scr.name,-1)==k:
+		if k==KEY_ESCAPE or (k==KEY_H and scr.name=="controls") or {"bag":KEY_I,"hero":KEY_C,"sisters":KEY_P,"tree":KEY_K,"map":KEY_M,"journal":KEY_J,"controls":KEY_F1}.get(scr.name,-1)==k:
 			scr.close()
 		elif k==KEY_B and scr.name=="bag":scr.close()
 		else:ui.navigate(k,go)
@@ -239,6 +241,7 @@ func key(k:int):
 	elif k in [KEY_1,KEY_2,KEY_3]:swap(k-KEY_1)
 	elif k==KEY_I or k==KEY_B:scr.open("bag")
 	elif k==KEY_C:scr.open("hero")
+	elif k==KEY_P:scr.open("sisters")
 	elif k==KEY_K:scr.open("tree")
 	elif k==KEY_M:scr.open("map")
 	elif k==KEY_J:scr.open("journal")
@@ -541,6 +544,19 @@ func gift(d:Dictionary,title_:String,gear:=[],then:=Callable()):
 		rows_.append([DB.gear_icon(q[0],q[2],q[1]),DB.gear_name(q[0],q[2],q[1]),Color(DB.RARITY[DB.tier_of(q[1])]),1])
 	if d.get("b6",0)>0:sound("sfx_coin",-4)
 	show_found(title_,rows_,then)
+	# Only a lone, unconditional find can interrupt the journey for a fitting.
+	# Story rewards with a continuation always return to the story.
+	if gear.size()==1 and not then.is_valid() and mode=="field":popup.append(S.gear.size()-1)
+func inspect_found():
+	if popup.size()<5 or ui.t-popup[2]<.35:return
+	var at=int(popup[4])
+	close_popup()
+	if at<0 or at>=S.gear.size():return
+	var q=S.gear[at]
+	scr.open("hero")
+	scr.who=int(q[0])
+	scr.slot_pick=int(q[2])
+	scr.found_at=at
 func has_gear(i:int,set_:int,slot:int)->bool:
 	if int(S.party[i].eq[slot][0])==set_:return true
 	for q in S.gear:if int(q[0])==i and int(q[1])==set_ and int(q[2])==slot:return true
@@ -585,7 +601,7 @@ func take_letter(k:int,node):
 	fill_caps()
 # ------------------------------------------------------------------ sisters
 func looks(i:int)->Array:return S.party[i].eq.map(func(e):return int(e[0]))
-func stats(i:int)->Dictionary:
+func stats(i:int,trial:Dictionary={})->Dictionary:
 	var h=S.party[i]
 	var b=DB.BASE[i]
 	var o={}
@@ -593,7 +609,7 @@ func stats(i:int)->Dictionary:
 	for k in ["healing","mpregen","hpregen","coins","walk","block","bond","luck","dodge","allup"]:o[k]=0.0
 	var sets={}
 	for s in 6:
-		var e=h.eq[s]
+		var e=[trial.set,trial.get("up",0)] if trial.get("slot",-1)==s else h.eq[s]
 		sets[int(e[0])]=sets.get(int(e[0]),0)+1
 		var d=DB.gear_stats(s,int(e[0]),int(e[1]))
 		for k in d:o[k]+=d[k]
@@ -660,7 +676,23 @@ func learn(i:int,k:int):
 	S.party[i].sk[str(k)]=rank(i,k)+1
 	sound("sfx_magic")
 	toast("%s למדה: %s, דרגה %d"%[DB.SIS[i],DB.SKILL[i][k][0],rank(i,k)],"skill/%d_%d.webp"%[i,k])
+## Revalidate on the button press, including the quoted level. Two quick presses
+## before the next redraw cannot charge twice for the same improvement.
+func upgrade(i:int,slot:int,set_id:int,level:int)->bool:
+	if i<0 or i>=S.party.size() or slot<0 or slot>=6 or level<0 or level>=DB.MAX_UP:return false
+	var e=S.party[i].eq[slot]
+	if int(e[0])!=set_id or int(e[1])!=level:return false
+	var cost=DB.upgrade_cost(set_id,level)
+	if int(S.coins)<cost.coins or int(S.bag.get("b11",0))<cost.ore or int(S.bag.get("b25",0))<cost.iron:return false
+	S.coins-=cost.coins
+	spend("b11",cost.ore)
+	spend("b25",cost.iron)
+	e[1]=level+1
+	if slot==5 and mode=="field" and int(S.lead)==i:world.lead().polish=level+1
+	sound("sfx_forge")
+	return true
 func wear(i:int,gear_at:int):
+	if gear_at<0 or gear_at>=S.gear.size() or int(S.gear[gear_at][0])!=i:return
 	var q=S.gear[gear_at]
 	var slot=int(q[2])
 	var old=S.party[i].eq[slot]

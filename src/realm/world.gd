@@ -392,7 +392,7 @@ func dress():
 		var who=int(g.S.lead)
 		var d=Doll.new()
 		d.scale=Vector2.ONE*HERO
-		d.dress(who,g.looks(who))
+		d.dress(who,g.looks(who),int(g.S.party[who].eq[5][1]))
 		d.position=trail[i*18] if trail.size()>i*18 else Vector2.ZERO
 		stage.add_child(d)
 		dolls.append(d)
