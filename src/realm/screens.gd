@@ -77,8 +77,10 @@ func title(u):
 		u.divider(Vector2(720,782),360,a*.8)
 	elif name=="":
 		var has=FileAccess.file_exists(g.save_path)
-		var rows=([["המשך המסע",func():g.start(true),"loot/b19.webp"]] if has else [])+[["מסע חדש",func():new_game(has),"loot/b18.webp"],["הגדרות",func():open("menu"),"res://art/ui/gear.png"]]
-		for i in rows.size():u.button("t%d"%i,Rect2(720+rows.size()*160-(i+1)*320+10,728,300,60),rows[i][0],rows[i][1],{"icon":rows[i][2],"size":25})
+		var any=has or [0,1,2].any(func(i):return not g.slot_info(i).is_empty())
+		var rows=([["המשך המסע",func():g.start(true),"loot/b19.webp"]] if has else [])+[["מסע חדש",func():open("slots","new"),"loot/b18.webp"]]+([["מסעות שמורים",func():open("slots","load"),"loot/c20.webp"]] if any else [])+[["הגדרות",func():open("menu"),"res://art/ui/gear.png"]]
+		var bw=280.0 if rows.size()>3 else 300.0
+		for i in rows.size():u.button("t%d"%i,Rect2(720+rows.size()*(bw+20)*.5-(i+1)*(bw+20)+10,728,bw,60),rows[i][0],rows[i][1],{"icon":rows[i][2],"size":24})
 func new_game(has:bool):
 	if has:ask("להתחיל מסע חדש? המסע השמור יוחלף.",[["להתחיל מחדש",func():g.start(false)],["להישאר",Callable()]])
 	else:g.start(false)
@@ -112,6 +114,7 @@ func hud(u):
 	party(u)
 	minimap(u)
 	goal(u)
+	way(u)
 	var b=[["menu","res://art/ui/gear.png","תפריט","Esc"],["journal","loot/c20.webp","יומן","J"],["map","loot/b18.webp","מפה","M"],["tree","skill/%d_%d.webp"%[int(g.S.lead),[11,11,11][int(g.S.lead)]],"עץ כוחות","K"],["hero","gear/%d_%d_1.webp"%[int(g.S.lead),int(g.S.party[g.S.lead].eq[1][0])],"ציוד","C"],["bag","loot/b21.webp","תיק","I"]]
 	for i in b.size():
 		var r=Rect2(26+i*76,726,66,66)
@@ -195,6 +198,71 @@ func minimap(u):
 	u.zone("mini",u.square(c,rad*2),func():open("map"))
 	u.card(Rect2(26,220,172,36),Color(.04,.06,.2,.78),Color("#b8935a"),1,18)
 	u.coins(Vector2(184,238),int(g.S.coins),21)
+## The way: a small golden arrow at the leader's feet that points where the story goes next —
+## to a friend waiting for what was asked, to a lost cat, or on to the next star seal.
+var links={}
+var homes={}
+func learn_ways():
+	if not links.is_empty():return
+	for id in DB.REGION+["village","home","bakery","smithy","observatory","inn","potions","market","hall","bedroom"]+DB.REGION.map(func(r):return "lair_"+r):
+		var m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%id))
+		if not m is Dictionary:continue
+		var l=[]
+		for d in m.doors:l.append([d.to,Vector2(d.at[0],d.at[1]),0])
+		for e in m.exits:l.append([e.to,Vector2(e.at[0],e.at[1]),int(e.get("need",0))])
+		if m.lair:l.append(["lair_"+id,Vector2(m.lair[0],m.lair[1]+14),0])
+		links[id]=l
+		for n in m.npcs:homes[int(n[0])]=[id,Vector2(n[1],n[2])]
+func way_goal()->Array:
+	learn_ways()
+	for k in g.S.quests:
+		if int(g.S.quests[k])>=0 and g.quest_ready(k) and homes.has(int(DB.QUEST[k][0])):return homes[int(DB.QUEST[k][0])]
+	if int(g.S.quests.get("cat",-1))==0:
+		return ["grove",g.world.cat.position if g.S.map=="grove" and g.world.cat else Vector2(2050,1560)]
+	var s=int(g.S.seals)
+	if s>=9:return ["bedroom",null] if g.S.flags.get("end",0)==0 else []
+	var r=DB.REGION[s]
+	if g.S.map=="lair_"+r:return [g.S.map,g.world.boss.position] if g.world.boss and not g.world.flag("boss") else []
+	return ["lair_"+r,null]
+func way_step(from:String,to:String):
+	if not links.has(from):return null
+	var seen={from:true}
+	var q=[]
+	for l in links[from]:
+		if l[2]<=int(g.S.seals) and not seen.has(l[0]):
+			seen[l[0]]=true
+			q.append([l[0],l[1]])
+	while q.size()>0:
+		var c=q.pop_front()
+		if c[0]==to:return c[1]
+		for l in links.get(c[0],[]):
+			if l[2]<=int(g.S.seals) and not seen.has(l[0]):
+				seen[l[0]]=true
+				q.append([l[0],c[1]])
+	return null
+func way(u):
+	var w=g.world
+	if w.dolls.is_empty():return
+	var aim=way_goal()
+	if aim.is_empty():return
+	var p=aim[1] if aim[0]==g.S.map else way_step(g.S.map,aim[0])
+	if p==null:return
+	var me=w.here()
+	if me.distance_to(p)<190:return
+	var a=(p-me).angle()
+	var c=at_screen(me+Vector2(0,-6))
+	var calm=clampf(w.still-.6,0,1)
+	var al=.55+.45*calm
+	var f=Vector2.from_angle(a)
+	var side=Vector2.from_angle(a+PI*.5)
+	var o=c+f*(64.0+5*sin(u.t*3.0))
+	var k=1.35
+	u.draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),Rect2(o-Vector2(40,40),Vector2(80,80)),false,Color(1,.8,.4,al*.55))
+	var outer=PackedVector2Array([o+f*30*k,o+side*20*k-f*6*k,o-f*1*k,o-side*20*k-f*6*k])
+	u.draw_colored_polygon(outer,Color(.22,.08,.1,al*.9))
+	var inner=PackedVector2Array([o+f*25*k,o+side*15*k-f*3*k,o+f*3*k,o-side*15*k-f*3*k])
+	u.draw_colored_polygon(inner,Color(1,.86,.42,al))
+	u.draw_polyline(PackedVector2Array([o+side*15*k-f*3*k,o+f*25*k]),Color(1,.97,.8,al*.8),2.0,true)
 func goal(u):
 	var r=Rect2(214,30,330,92)
 	u.card(r,Color(.04,.06,.2,.7),Color("#6d6488"),1,14)
@@ -261,12 +329,8 @@ func hd(u,i:int,foot:Vector2,s:float,dir:=0,tint:=Color.WHITE):
 		var tex=K.pic("hd/%d_%d.webp"%[i,eq[0]])
 		u.draw_texture_rect_region(tex,Rect2(foot.x-176*s,foot.y-372*s*br,352*s,416*s*br),Rect2((dir%4)*352,(dir/4)*416,352,416),tint)
 	else:
-		var f=int(u.t*6.5)%8
-		for p in Doll.ORDER:
-			var a=Doll.sheet(i,eq[Doll.PIECE[p]] if p!="head" else 0,p)
-			var k=(dir*8+f)*6
-			var q=a[1]
-			if q[k+2]>0:u.draw_texture_rect_region(a[0],Rect2(foot+Vector2(q[k+4]-88,q[k+5]-186)*2*s,Vector2(q[k+2],q[k+3])*2*s),Rect2(q[k],q[k+1],q[k+2],q[k+3]),tint)
+		var tex=K.pic("hd/%d_%d.webp"%[i,eq[1]])
+		u.draw_texture_rect_region(tex,Rect2(foot.x-176*s,foot.y-372*s*br,352*s,416*s*br),Rect2((dir%4)*352,(dir/4)*416,352,416),tint)
 # ================================================================== small notes
 func notes(u):
 	var y=170.0 if g.mode=="field" else 120.0
@@ -328,6 +392,7 @@ func paint(u):
 		"hall":hall(u)
 		"words":words(u)
 		"menu":menu(u)
+		"slots":slots(u)
 		"finale":finale(u)
 	if not name in ["ask","finale",""]:cross(u)
 func cross(u,p:=Vector2(1376,60)):
@@ -924,9 +989,7 @@ func menu(u):
 		u.button("back",Rect2(560,y+14,320,60),"להמשיך לשחק",func():close(),{"size":24})
 		u.button("save",Rect2(560,y+84,320,60),"לשמור",func():
 			g.S.at=[g.world.here().x,g.world.here().y]
-			g.store()
-			g.sound("sfx_perfect")
-			g.toast("המסע נשמר."),{"size":24,"snd":""})
+			open("slots","save"),{"size":24,"snd":""})
 		u.button("quit",Rect2(560,y+154,320,60),"למסך הפתיחה",func():
 			g.S.at=[g.world.here().x,g.world.here().y]
 			g.store()
@@ -935,6 +998,55 @@ func menu(u):
 		u.say("תנועה: חצים או לחיצה. רווח: דיבור וקפיצה. X: תקיפה. Tab: החלפת אחות.",Vector2(720,716),16,SOFT,0,580)
 	else:
 		u.lines("חצים או WASD, או פשוט לחיצה על המקום\nרווח: דיבור וקפיצה\nX: תקיפה בשדה\nTab: החלפת אחות מובילה",Vector2(720,y+36),21,560,SOFT,0,1.7)
+## Three places for three journeys. Choose one to start, to go on, or to keep the journey in.
+func slots(u):
+	var how=arg
+	u.window(Rect2(250,90,940,630),{"new":"מסע חדש: איפה לשמור?","load":"מסעות שמורים","save":"לשמור את המסע"}.get(how,""))
+	for i in 3:
+		var d=g.slot_info(i)
+		var r=Rect2(300,170+i*170,840,150)
+		var on=i==int(g.conf.slot)
+		u.card(r,Color(.06,.08,.24,.92),GOLD if on else Color(.55,.6,.85,.7),2 if on else 1,18)
+		u.say("מסע %d"%(i+1),Vector2(r.end.x-30,r.position.y+34),26,GOLD,1)
+		if d.is_empty():
+			u.say("ריק. כאן מתחיל סיפור חדש.",Vector2(r.end.x-30,r.position.y+90),21,SOFT,1)
+		else:
+			u.face(d.lead,Vector2(r.end.x-210,r.position.y+38),30,true)
+			u.say(d.map,Vector2(r.end.x-260,r.position.y+34),24,PALE,1)
+			var h=int(d.time/3600.0)
+			var mi=int(fmod(d.time,3600.0)/60.0)
+			var ago=""
+			if d.saved>0:
+				var dt=Time.get_datetime_dict_from_unix_time(int(d.saved+Time.get_time_zone_from_system().bias*60))
+				ago="  ·  נשמר %02d/%02d %02d:%02d"%[dt.day,dt.month,dt.hour,dt.minute]
+			u.say("דרגה %d  ·  חותמות %d מתוך 9  ·  %d:%02d שעות משחק%s"%[d.lv,d.seals,h,mi,ago],Vector2(r.end.x-30,r.position.y+92),19,SOFT,1)
+		var label={"new":"להתחיל כאן","load":"להמשיך","save":"לשמור כאן"}[how]
+		if how=="load" and d.is_empty():continue
+		u.button("slot%d"%i,Rect2(r.position.x+24,r.position.y+45,200,60),label,func():pick_slot(i,how,not d.is_empty()),{"size":22})
+func pick_slot(i:int,how:String,full:bool):
+	match how:
+		"new":
+			if full:ask("להתחיל כאן מסע חדש? המסע שהיה שמור כאן יימחק.",[["להתחיל מחדש",func():
+				g.use_slot(i)
+				close()
+				g.start(false)],["לא",Callable()]])
+			else:
+				g.use_slot(i)
+				close()
+				g.start(false)
+		"load":
+			g.use_slot(i)
+			close()
+			g.start(true)
+		"save":
+			var keep=func():
+				g.use_slot(i)
+				g.store()
+				g.sound("sfx_perfect")
+				close()
+				g.toast("המסע נשמר במקום %d."%(i+1),"loot/c20.webp")
+			if full and i!=int(g.conf.slot):ask("לשמור על המסע שכבר שמור כאן?",[["לשמור",keep],["לא",Callable()]])
+			else:keep.call()
 func finale(u):
 	u.draw_rect(Rect2(0,0,1440,810),Color(.03,.04,.16,.88))
 	for i in 60:

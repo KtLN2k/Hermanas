@@ -1,73 +1,589 @@
 extends Node2D
-## One sister, dressed piece by piece. The origin is the floor between her feet.
+## One sister as a jointed figure: real shoulders, elbows, knees and a fist closed on the weapon, posed in depth
+## and painted from her own pictures. The origin is the floor between her feet.
 const K=preload("res://src/realm/kit.gd")
-const ORDER=["cape","pants","boots","tunic","weapon","gloves","head","crown"]
+const M=preload("res://src/realm/moves.gd")
 const PIECE={"crown":0,"tunic":1,"cape":1,"pants":2,"gloves":3,"boots":4,"weapon":5}
 enum {IDLE,WALK,RUN,ATTACK,JUMP}
+enum {X,Y,Z,YAW,ROLL,LEAN,TILT,TW,NOD,TURN,HT,AR,AU,AF,AW,AB,BR,BU,BF,BW,BB,LR,LU,LF,LP,RR,RU,RF,RP,TWO,DRAW,ARR,GLOW,TRAIL,EYE,MOUTH,OB,LIFT,PROP}
+const G=[
+ {"sh":104.6,"hip":74.5,"th":31.5,"ca":28.5,"ank":14.5,"neck":111.6,"sx":16.4,"hx":9.5,"up":20.0,"fo":17.0,"m":1.0,"tip":68.0,"mid":30.0},
+ {"sh":95.0,"hip":68.0,"th":29.0,"ca":26.0,"ank":13.0,"neck":102.0,"sx":15.2,"hx":9.0,"up":19.0,"fo":15.5,"m":.917,"tip":34.0,"mid":9.0},
+ {"sh":70.6,"hip":50.5,"th":21.5,"ca":18.5,"ank":10.5,"neck":77.6,"sx":13.2,"hx":7.5,"up":15.3,"fo":13.4,"m":.667,"tip":30.0,"mid":10.0}]
+const EYES=[[[[-7.3,-22],[7.3,-22]],[[.3,-22],[13.6,-22]],[[14.2,-22]],[[17,-22]]],[[[-7.3,-20.5],[6.8,-20.5]],[[3,-20.5],[15,-20.5]],[[14,-20]],[]],[[[-8,-18],[7.5,-18]],[[2,-17.5],[13,-17.5]],[[14,-19]],[]]]
+const LIPS=[[[0,-11],[7,-11.5],[18,-11.5]],[[0,-10.5],[10,-11],[18,-11]],[[0,-9],[8,-8.5],[17,-9]]]
+const SKIN=[Color("#efb083"),Color("#fdc190"),Color("#ea9e6e")]
+const HUE=[Color(.45,.72,1),Color(1,.5,.78),Color(.55,1,.62)]
 static var atlas={}
 var who=0
 var wear=[0,0,0,0,0,0]
 var anim=IDLE
+var clip="idle"
+var time=0.0
+var speed=1.0
+var stay=false             # keeps the last pose of a clip
+var then=""
 var dir=0
-var t=0.0                  # in frames
-var rate=7.0               # frames a second when playing by itself
+var t=0.0                  # eighths of a step, for walking and for jumps the world drives
+var rate=7.0
 var loop=true
-var moving=false           # when true the world advances the frames by distance, so feet never slide
+var moving=false           # when true the world advances the steps by distance, so feet never slide
+var fighting=false
+var lively=true            # plays little habits when nothing happens
+var home_clip=""           # the pose she returns to after a movement
+var calm=6.0
 var air=0.0
 var light=Color.WHITE
 var aura=true
 var shade=1.0
-var sheets=[]
+var prop                   # a picture held in the free hand
+var sets=[]
+var head
 var blob
-static func sheet(who_:int,set_:int,piece:String)->Array:
-	var key="%d/%s"%[who_,piece] if piece=="head" else "%d/%d_%s"%[who_,set_,piece]
-	if not atlas.has(key):
-		var text=FileAccess.get_file_as_string("res://art/realm/hero/"+key+".json")
-		atlas[key]=[load("res://art/realm/hero/"+key+".webp"),PackedInt32Array(JSON.parse_string(text))]
+var pose:PackedFloat32Array
+var past:PackedFloat32Array
+var mix=1.0
+var mixing=.12
+var yaw=0.0
+var mir=1.0
+var P:PackedFloat32Array
+var cloth=Vector2.ZERO
+var cloth_v=Vector2.ZERO
+var hair=Vector2.ZERO
+var hair_v=Vector2.ZERO
+var last=null
+var pace=0.0
+var blink=2.0
+var clock=0.0
+var trails=[[],[]]
+var gl
+var cs=1.0
+var sn=0.0
+var B={}                   # solved joints of this moment
+class Glow extends Node2D:
+	var d
+	func _draw():d.shine(self)
+static func sheet(who_:int,set_:int)->Array:
+	var key="%d_%s"%[who_,"head" if set_<0 else str(set_)]
+	if not atlas.has(key):atlas[key]=[load("res://art/realm/rig/"+key+".webp"),JSON.parse_string(FileAccess.get_file_as_string("res://art/realm/rig/"+key+".json"))]
 	return atlas[key]
 static func tidy(keep:Array):
 	for k in atlas.keys():if not k in keep:atlas.erase(k)
 func _ready():
-	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	blob=K.pic("res://art/ui/fx_glow.png")
+	material=K.alive()
+	gl=Glow.new()
+	gl.d=self
+	gl.material=K.glow()
+	gl.z_index=1
+	add_child(gl)
+	clock=randf()*9
 func dress(w:int,eq:Array):
 	who=w
 	wear=eq.duplicate()
-	sheets=[]
-	for p in ORDER:sheets.append(sheet(w,wear[PIECE[p]] if p!="head" else 0,p))
+	sets=[]
+	for i in 6:sets.append(sheet(w,wear[i]))
+	head=sheet(w,-1)
+	P=M.base(who,fighting).duplicate()
+	pose=P.duplicate()
+	past=P.duplicate()
+	aim_at()
+	yaw=goal()
+	solve()
 	queue_redraw()
 func keys()->Array:
-	var out=["%d/head"%who]
-	for p in ORDER:if p!="head":out.append("%d/%d_%s"%[who,wear[PIECE[p]],p])
+	var out=["%d_head"%who]
+	for i in 6:out.append("%d_%d"%[who,wear[i]])
 	return out
+## The old simple calls: standing, walking, running, her own attack and a jump.
 func play(a:int,again:=true,r:=0.0):
-	if anim==a and loop and again:return
+	if anim==a and loop and again and clip in ["idle","walk","run"]:return
+	var was=anim
 	anim=a
 	loop=again
-	t=0.0
-	rate=r if r>0 else [6.5,10.0,13.0,12.0,12.0][a]
-	queue_redraw()
+	rate=r if r>0 else [6.5,9.0,12.0,12.0,12.0][a]
+	if not (a in [WALK,RUN] and was in [WALK,RUN]):t=0.0
+	start(["idle","walk","run",["zap","slash","shoot"][who],"jump"][a],1.0,.1 if a in [WALK,RUN] else .14)
+## Plays a movement by name; afterwards she returns to standing unless told to stay.
+func act(n:String,s:=1.0,hold:=false,after:=""):
+	anim=ATTACK
+	loop=false
+	moving=false
+	t=0
+	stay=hold
+	start(n,s,.07 if fighting else .12)
+	then=after
+func start(n:String,s:float,m:float):
+	past=P.duplicate()
+	clip=n
+	time=0
+	speed=s
+	mix=0
+	mixing=m
+	then=""
+	if n in ["idle","walk","run"]:stay=false
+	calm=randf_range(4.5,9.5)
+	if M.CLIPS.has(n):pose=M.at(M.clip(who,n),0,pose)
+	elif n=="idle":pose=M.base(who,fighting).duplicate()
+	for c in [AW,BW,YAW,ROLL]:past[c]=pose[c]+wrapf(past[c]-pose[c],-180,180)
+func done()->bool:return not M.CLIPS.has(clip) or time>=M.clip(who,clip)[1]
 func frame()->int:return int(t)%8 if loop else mini(7,int(t))
+func flash(d:=.3):
+	material.set_shader_parameter("flash",.75)
+	create_tween().tween_method(func(v):material.set_shader_parameter("flash",v),.75,0.0,d)
+func goal()->float:return (8-dir if dir>4 else dir)*45.0
+func aim_at():mir=-1.0 if dir>4 else 1.0
 func _process(dt):
-	if not moving:t+=dt*rate
+	dt=minf(dt,.05)
+	clock+=dt
+	var m2=-1.0 if dir>4 else 1.0
+	if m2!=mir:
+		yaw=wrapf(360.0-yaw,-180,180)
+		mir=m2
+		last=null
+		trails=[[],[]]
+	yaw=lerpf(yaw,goal(),1.0-exp(-dt*17))
+	if absf(yaw-goal())<.5:yaw=goal()
+	think(dt)
+	mix=minf(1,mix+dt/maxf(.01,mixing))
+	var q=mix*mix*(3-2*mix)
+	if P.size()!=pose.size():P=pose.duplicate()
+	for i in P.size():P[i]=past[i]+(pose[i]-past[i])*q
+	blinking(dt)
+	solve()
+	swing(dt)
 	queue_redraw()
+	gl.queue_redraw()
+func think(dt):
+	match clip:
+		"idle":
+			time+=dt
+			pose=M.base(who,fighting).duplicate()
+			var b=sin(clock*(3.4 if fighting else 2.1))
+			pose[Y]+=(-1.6-1.6*b if fighting else -.5-.5*b)
+			pose[LEAN]+=b*.9
+			pose[AU]+=b*.022
+			pose[BU]+=b*.028
+			pose[AW]+=b*1.6
+			pose[BW]+=b*1.6
+			pose[TILT]+=sin(clock*.8)*1.3
+			pose[X]+=sin(clock*.8)*.9
+			pose[HT]+=sin(clock*.63+1)*2.2
+			pose[NOD]+=sin(clock*1.05)*1.2
+			if lively and not fighting and time>calm:act(["fidget%d"%who,"look","stretch","fidget%d"%who][randi()%4])
+		"walk","run":
+			if not moving:t+=dt*rate
+			stride(t/8.0,clip=="run")
+		_:
+			var c=M.clip(who,clip)
+			if moving:time=clampf(t/8.0,0,1)*c[1]
+			else:time+=dt*speed
+			if c[0] and not moving:pose=M.at(c,fmod(time,c[1]),pose)
+			else:
+				pose=M.at(c,time,pose)
+				if time>=c[1] and not stay and not moving:
+					if then!="":
+						var n=then
+						act(n,speed,true)
+					elif home_clip!="":act(home_clip,1,true)
+					else:play(IDLE)
+## Walking and running grow out of the legs: each foot rolls, pushes off and swings through.
+func stride(p:float,fast:bool):
+	pose=M.base(who,false).duplicate()
+	var a=30.0 if fast else 21.0
+	var st=.4 if fast else .56
+	for side in 2:
+		var f=fposmod(p+side*.5,1.0)
+		var z
+		var u=0.0
+		var pit
+		if f<st:
+			var q=f/st
+			z=a*(1-2*q)
+			pit=lerpf(-12,0,minf(1,q*3)) if q<.6 else lerpf(0,34,(q-.6)/.4)
+			if q>.6:u=(q-.6)*8
+		else:
+			var q=(f-st)/(1-st)
+			z=-a*cos(PI*q)
+			u=3.2*(1-q)+sin(PI*pow(q,.78))*(19.0 if fast else 7.0)
+			pit=lerpf(62 if fast else 42,-14,pow(q,.8))
+		pose[RF if side==0 else LF]=z
+		pose[RU if side==0 else LU]=u
+		pose[RP if side==0 else LP]=pit
+		pose[RR if side==0 else LR]=-2.5
+	var w=cos(p*TAU)
+	var b=cos(p*TAU*2)
+	if fast:
+		pose[Y]=-6.5-4.0*cos((p-.2)*TAU*2)
+		pose[LEAN]=[14,25,15][who]
+		pose[NOD]=[-5,-12,-5][who]
+		pose[TW]=-w*[13,7,15][who]
+		pose[TILT]=sin(p*TAU)*2.0
+		pose[LIFT]=.55
+		pose[BR]=.3
+		pose[BU]=-.5+absf(w)*.12
+		pose[BF]=.1+w*.62
+		match who:
+			0:
+				pose[AR]=.4
+				pose[AU]=-.5
+				pose[AF]=.36-w*.22
+				pose[AW]=34-w*6
+				pose[AB]=6
+			1:
+				pose[AR]=.42
+				pose[AU]=-.34+b*.04
+				pose[AF]=-.66
+				pose[AW]=-98+b*4
+				pose[AB]=16
+				pose[BR]=.42
+				pose[BU]=-.34-b*.04
+				pose[BF]=-.66
+				pose[BW]=-98-b*4
+				pose[BB]=16
+			2:
+				pose[AR]=.38
+				pose[AU]=-.66
+				pose[AF]=.2-w*.26
+				pose[AW]=8-w*6
+	else:
+		pose[Y]=-3.4-1.7*b
+		pose[LEAN]=3
+		pose[TW]=-w*9
+		pose[TILT]=sin(p*TAU)*2.4
+		pose[X]=sin(p*TAU)*1.4
+		pose[NOD]=b*1.4
+		pose[HT]=-sin(p*TAU)*1.5
+		pose[LIFT]=.16
+		pose[BU]=-.86
+		pose[BF]=.08+w*.42
+		if who==1:
+			pose[AF]=.1-w*.36
+			pose[AU]=-.82
+			pose[AW]=50-w*12
+			pose[BW]=50+w*12
+		else:
+			pose[AF]=pose[AF]-w*.14
+			pose[AW]=pose[AW]+w*5
+func blinking(dt):
+	blink-=dt
+	if blink<0:blink=randf_range(2.0,5.0)
+	if blink<.13 and P[EYE]<.5:P[EYE]=1
+func v3(i:int)->Vector3:return Vector3(P[i],P[i+1],P[i+2])
+func pj(v:Vector3)->Vector2:return Vector2(v.x*cs+v.z*sn,-v.y+(v.z*cs-v.x*sn)*.2)
+func depth(v:Vector3)->float:return v.z*cs-v.x*sn
+static func bend(a:Vector3,b:Vector3,l1:float,l2:float,pole:Vector3)->Array:
+	var d=b-a
+	var n=d.length()
+	var u=d/maxf(n,.001)
+	n=clampf(n,absf(l1-l2)+.6,l1+l2-.15)
+	var x=(l1*l1-l2*l2+n*n)/(2*n)
+	var h=sqrt(maxf(0,l1*l1-x*x))
+	var p=(pole-u*pole.dot(u)).normalized()
+	return [a+u*x+p*h,a+u*n]
+## Works out where every joint is.
+func solve():
+	var g=G[who]
+	var m=g.m
+	var th=deg_to_rad(yaw+P[YAW])
+	cs=cos(th)
+	sn=sin(th)
+	var root=Vector3(P[X]*m,g.hip+P[Y]*m,P[Z]*m)
+	var foot=[Vector3(g.hx+P[RR]*m,g.ank+P[RU]*m,P[RF]*m),Vector3(-g.hx-P[LR]*m,g.ank+P[LU]*m,P[LF]*m)]
+	var full=g.th+g.ca-.2
+	if P[Y]<1:
+		for i in 2:
+			var h=root+Vector3(g.hx*(1-2*i),0,0)-foot[i]
+			root.y=minf(root.y,foot[i].y+sqrt(maxf(1,full*full-h.x*h.x-h.z*h.z)))
+	var le=deg_to_rad(P[LEAN])
+	var ti=deg_to_rad(P[TILT])
+	var up=Vector3(sin(ti),cos(le)*cos(ti),sin(le)).normalized()
+	var tw=deg_to_rad(P[TW])
+	var R=Vector3(cos(tw),0,sin(tw))
+	var F=Vector3(-sin(tw),0,cos(tw))
+	var chest=root+up*(g.sh-g.hip)
+	var neck=root+up*(g.neck-g.hip)
+	var arm=g.up+g.fo+5.0
+	var sa=chest+R*g.sx
+	var sb=chest-R*g.sx
+	var ha=sa+(R*P[AR]+Vector3.UP*P[AU]+F*P[AF])*arm
+	var hb=sb+(-R*P[BR]+Vector3.UP*P[BU]+F*P[BF])*arm
+	var aw=deg_to_rad(P[AW])
+	var ab=deg_to_rad(P[AB])
+	var wa=R*sin(ab)+(Vector3.UP*cos(aw)+F*sin(aw))*cos(ab)
+	var ea=bend(sa,ha,g.up,g.fo+5.0,R*.6-Vector3.UP*.75-F*.6)
+	ha=ea[1]
+	var pb=-R*.6-Vector3.UP*.75-F*.6
+	var aimv=F*cos(aw)-Vector3.UP*sin(aw)
+	var nock=ha
+	if who==2:
+		nock=ha-aimv*lerpf(-sets[5][1].string[4],arm*1.0,P[DRAW])
+		pb=pb.lerp(-R*.9+Vector3.UP*.12-F*.5,P[TWO])
+	if P[TWO]>0:hb=hb.lerp(nock if who==2 else ha-wa*11.0,P[TWO])
+	var eb=bend(sb,hb,g.up,g.fo+5.0,pb)
+	hb=eb[1]
+	var bw=deg_to_rad(P[BW])
+	var bb=deg_to_rad(P[BB])
+	var wb=-R*sin(bb)+(Vector3.UP*cos(bw)+F*sin(bw))*cos(bb)
+	var legs=[]
+	for i in 2:
+		var h=root+Vector3(g.hx*(1-2*i),0,0)
+		var k=bend(h,foot[i],g.th,g.ca,Vector3(.12*(1-2*i),0,1))
+		legs.append([h,k[0],k[1]])
+	B={"root":root,"up":up,"R":R,"F":F,"chest":chest,"neck":neck,"a":[sa,ea[0],ha],"b":[sb,eb[0],hb],"wa":wa,"wb":wb,"aim":aimv,"nock":nock,"legs":legs}
+func whole()->Transform2D:
+	var x=Transform2D(0,Vector2(mir,1),0,Vector2(0,-air))
+	if P[ROLL]!=0:
+		var c=pj(B.root)
+		x=x*Transform2D(deg_to_rad(P[ROLL]),c)*Transform2D(0,-c)
+	return x
+func tip(b:int,far:float)->Vector2:
+	var h=B.a[2] if b==0 else B.b[2]
+	var w=B.wa if b==0 else B.wb
+	return whole()*pj(h+w*far)
+## Cloth and hair follow with a delay, and the weapons leave a ribbon of light.
+func swing(dt):
+	if not is_inside_tree():return
+	var x=get_global_transform()
+	var now=x*(whole()*pj(B.chest))
+	var v=Vector2.ZERO
+	if last!=null and dt>0:v=(now-last)/dt/maxf(.05,absf(x.get_scale().x))
+	if v.length()>2600:v=Vector2.ZERO
+	last=now
+	v.x*=mir
+	pace=lerpf(pace,clampf(v.length()/330.0,0,1.4),1.0-exp(-dt*9))
+	var gust=sin(clock*1.7)*.6+sin(clock*2.9+1)*.4
+	var to=Vector2(-v.x*.085,-v.y*.05).limit_length(34)+Vector2(gust*1.6,0)
+	cloth_v+=((to-cloth)*120.0-cloth_v*11.0)*dt
+	cloth=(cloth+cloth_v*dt).limit_length(46)
+	to=Vector2(-v.x*.045,-v.y*.04).limit_length(15)+Vector2(gust*.6,0)
+	hair_v+=((to-hair)*170.0-hair_v*10.0)*dt
+	hair=(hair+hair_v*dt).limit_length(20)
+	var want=int(round(P[TRAIL]))
+	for b in 2:
+		var l=trails[b]
+		if aura and (want==b+1 or want==3):l.push_front([x*tip(b,G[who].tip),x*tip(b,G[who].mid),0.0])
+		var i=0
+		while i<l.size():
+			l[i][2]+=dt
+			if l[i][2]>.17:
+				l.resize(i)
+				break
+			i+=1
+# ---------------------------------------------------------------- painting
+static func seen(a:float)->Array:
+	var k=posmod(int(round(a/45.0)),8)
+	return [k,1.0] if k<=4 else [8-k,-1.0]
+func part(src:Array,n:String,x:Transform2D):
+	var r=src[1][n]
+	draw_set_transform_matrix(x)
+	draw_texture_rect_region(src[0],Rect2(-r[4]/r[6],-r[5]/r[6],r[2]/r[6],r[3]/r[6]),Rect2(r[0],r[1],r[2],r[3]),light)
+func limb(src:Array,n:String,a:Vector2,b:Vector2,l:float,w:Transform2D,f:=1.0):
+	var d=b-a
+	part(src,n,w*Transform2D(d.angle()-PI*.5,Vector2(f,clampf(d.length()/l,.3,1.15)),0,a))
 func _draw():
-	if sheets.is_empty():return
-	var s=1.0-clampf(air/260.0,0,.55)
-	draw_texture_rect(blob,Rect2(-56*s,-19*s+3,112*s,38*s),false,Color(.07,.04,.18,.62*shade*s))
-	var f=frame()
-	var i=(anim*64+dir*8+f)*6
-	if aura and anim!=IDLE:over_lay(0,f)
-	for sh in sheets:
-		var r=sh[1]
-		if r[i+2]==0:continue
-		draw_texture_rect_region(sh[0],Rect2(r[i+4]-88,r[i+5]-186-air,r[i+2],r[i+3]),Rect2(r[i],r[i+1],r[i+2],r[i+3]),light)
-	if aura and anim!=IDLE:over_lay(1,f)
-func over_lay(front:int,f:int):
-	if anim in [WALK,RUN]:return
-	var tex=K.pic("fx/m%d_%d_%d.webp"%[who,anim,front])
-	if tex:draw_texture_rect_region(tex,Rect2(-88,-186-air,176,208),Rect2(f*176,dir*208,176,208),Color(1,1,1,light.a))
-## Nearest of the eight drawn directions: S,SE,E,NE,N,NW,W,SW.
+	if sets.is_empty() or B.is_empty():return
+	var s=1.0-clampf((air+maxf(0,P[Y]))/260.0,0,.55)
+	draw_set_transform(Vector2.ZERO)
+	var k=G[who].m*.4+.6
+	draw_texture_rect(blob,Rect2(-54*s*k,-18*s*k+3,108*s*k,36*s*k),false,Color(.07,.04,.18,.62*shade*s))
+	var w=whole()
+	var todo=[[0.0,0],[10.0,1],[-40.0 if cs>.2 else 7.0 if cs<-.35 else -9.0,2]]
+	for i in 2:
+		var a=B.a if i==0 else B.b
+		todo.append([depth((a[0]+a[1])*.5-B.root)+1.6,3+i])
+		todo.append([depth(a[2]-B.root)*.9+2.2,5+i])
+		var l=B.legs[i]
+		var z=depth(l[1]-B.root)
+		todo.append([-20.0+depth(l[0]-B.root)*.2 if z<13 or cs<.5 else 1.0,7+i])
+	todo.sort_custom(func(a,b):return a[0]<b[0])
+	for q in todo:
+		match q[1]:
+			0:trunk(w)
+			1:face(w)
+			2:cape(w)
+			3,4:upper(q[1]-3,w)
+			5,6:lower(q[1]-5,w)
+			7,8:leg(q[1]-7,w)
+	draw_set_transform(Vector2.ZERO)
+func trunk(w:Transform2D):
+	var v=seen(yaw+P[YAW]+P[TW]*.4)
+	var a=pj(B.root)
+	var d=pj(B.chest)-a
+	part(sets[1],"body%d"%v[0],w*Transform2D(d.angle()+PI*.5,Vector2(v[1],clampf(d.length()/(G[who].sh-G[who].hip),.75,1.1)),0,a))
+func leg(i:int,w:Transform2D):
+	var l=B.legs[i]
+	var a=pj(l[0])
+	var k=pj(l[1])
+	var f=pj(l[2])
+	var v=seen(yaw+P[YAW])
+	var side=1.0 if a.x>=pj(B.root).x else -1.0
+	if v[0]==2:side=v[1]
+	limb(sets[2],"thigh",a,k,G[who].th,w,side)
+	limb(sets[2],"shin",k,f,G[who].ca,w,side)
+	var pit=deg_to_rad(P[RP] if i==0 else P[LP])
+	var n="boot0" if v[0]==0 else "boot4" if v[0]==4 else "boot2"
+	var sx=side if v[0] in [0,4] else v[1]*(1.0 if v[0]==2 else .9)
+	var turn=pit*(sn if v[0] in [1,2,3] else 0.0)
+	part(sets[4],n,w*Transform2D(turn,Vector2(sx,1.0-absf(sin(pit))*.22*absf(cs)),0,f))
+func upper(i:int,w:Transform2D):
+	var a=B.a if i==0 else B.b
+	var p=pj(a[0])
+	limb(sets[1],"upper",p,pj(a[1]),G[who].up,w)
+	part(sets[1],"pad",w*Transform2D((pj(a[1])-p).angle()*.35-PI*.175,Vector2(1.0 if p.x>=pj(B.chest).x else -1.0,1),0,p))
+func lower(i:int,w:Transform2D):
+	var a=B.a if i==0 else B.b
+	var g=G[who]
+	var e=a[1]
+	var d=(a[2]-e).normalized()
+	var p=pj(e)
+	var h=pj(a[2])
+	var q=h-p
+	limb(sets[1],"fore",p,pj(e+d*g.fo),g.fo,w)
+	var empty=i==1 and (P[OB]>.5 or false)
+	var gx=w*Transform2D(q.angle()-PI*.5,Vector2(-1.0 if i==0 else 1.0,clampf(q.length()/(g.fo+5.0),.45,1)),0,pj(e+d*(g.fo-6.0)))
+	if empty:
+		part(sets[3],"open",gx)
+		if P[PROP]>.5 and prop:held(w,h+q.normalized()*9)
+		return
+	part(sets[3],"cuff",gx)
+	var an=q.angle()-PI*.5
+	if i==0 or who==1:
+		var v=B.wa if i==0 else B.wb
+		var s=pj(v)-pj(Vector3.ZERO)
+		an=s.angle()+PI*.5
+		var long=clampf(s.length(),.5,1.08)
+		if who==2:
+			var ax=B.aim.x*cs+B.aim.z*sn
+			var wide=(1.0 if ax>=-.12 else -1.0)*clampf(absf(ax),.62,1.0)
+			var bow=w*Transform2D(an,Vector2(wide*(1+P[DRAW]*.1),long*(1-P[DRAW]*.07)),0,h)
+			var st=sets[5][1].string
+			var top=bow*Vector2(st[4],st[5])
+			var low=bow*Vector2(st[4],st[6])
+			var mid=w*pj(B.nock) if P[TWO]>.6 else (top+low)*.5
+			draw_set_transform(Vector2.ZERO)
+			for c in [[2.4,Color(.2,.08,.12,light.a)],[1.1,Color(1,.95,.8,light.a)]]:draw_polyline(PackedVector2Array([top,mid,low]),c[1],c[0],true)
+			part(sets[5],"weapon",bow)
+			if P[ARR]>.5:
+				var to=w*h-mid
+				part(sets[5],"arrow",Transform2D(to.angle(),Vector2(1,1),0,mid))
+		else:part(sets[5],"weapon",w*Transform2D(an,Vector2(1,long),0,h))
+	elif P[PROP]>.5 and prop:held(w,h+Vector2(0,-12))
+	part(sets[3],"fist",w*Transform2D(an,Vector2(1.0 if sn>-.3 else -1.0,1),0,h))
+func held(w:Transform2D,p:Vector2):
+	var s=30.0/maxf(prop.get_width(),prop.get_height())
+	draw_set_transform_matrix(w*Transform2D(0,Vector2(s*mir,s),0,p))
+	draw_texture(prop,-prop.get_size()*.5,light)
+func net(tex:Texture2D,r:Array,cols:int,rows:int,f:Callable):
+	var pts=PackedVector2Array()
+	var uv=PackedVector2Array()
+	var ids=PackedInt32Array()
+	var z=tex.get_size()
+	for y in rows+1:
+		for x in cols+1:
+			var q=Vector2(float(x)/cols,float(y)/rows)
+			pts.append(f.call(q))
+			uv.append(Vector2(r[0]+q.x*r[2],r[1]+q.y*r[3])/z)
+			if x<cols and y<rows:
+				var i=y*(cols+1)+x
+				ids.append_array([i,i+1,i+cols+1,i+1,i+cols+2,i+cols+1])
+	RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),ids,pts,PackedColorArray([light]),uv,PackedInt32Array(),PackedFloat32Array(),tex.get_rid())
+func cape(w:Transform2D):
+	var r=sets[1][1]["back" if cs<-.35 else "cape"]
+	var wd=r[2]/r[6]
+	var hg=r[3]/r[6]
+	var top=B.chest+B.up*1.5-B.F*5.0
+	var rx=B.R.x*cs+B.R.z*sn
+	var wf=sqrt(rx*rx+.3*(1-rx*rx))*(1.0 if rx>=-.05 else -1.0)
+	var back=pj(-B.F)-pj(Vector3.ZERO)
+	var o=pj(top)
+	var lift=P[LIFT]*.3+pace*.16
+	var hang=Vector2(0,1).lerp(Vector2((pj(B.root)-pj(B.chest)).x,30).normalized(),.35)
+	var fl=.8+pace*3.4+P[LIFT]*2.2
+	draw_set_transform_matrix(w)
+	net(sets[1][0],r,5,7,func(q):
+		var v=q.y
+		var c=v*v*(1.6-.6*v)
+		var wave=sin(clock*(4.2+pace*5)-v*4.2+q.x*2.4)*fl*v
+		var p=o+hang*hg*v*(1.0-lift*v*.55)+Vector2((q.x-.5)*wd*wf*(1+lift*.25*v),0)
+		p+=back*Vector2(1,.7)*(v*hg*(.1+lift*.95)+3*v)
+		return p+cloth*c*Vector2(1,.6)+Vector2(wave*.7,absf(wave)*-.35+wave*(q.x-.5)*.9))
+func face(w:Transform2D):
+	var v=seen(yaw+P[YAW]+P[TW]*.5+P[TURN])
+	var n=int(v[0])
+	var f=v[1]
+	var o=pj(B.neck)
+	var up=pj(B.neck)-pj(B.chest)
+	var tilt=(up.angle()+PI*.5)*.35+deg_to_rad(P[HT]*maxf(.35,absf(cs))+P[NOD]*sn)
+	o.y+=P[NOD]*.12*cs
+	var x=w*Transform2D(tilt,Vector2(f,1),0,o)
+	var r=head[1]["head%d"%n]
+	var a=Vector2(-r[4],-r[5])/r[6]
+	var z=Vector2(r[2],r[3])/r[6]
+	var h=Vector2(hair.x*f,hair.y)
+	draw_set_transform_matrix(x)
+	net(head[0],r,6,6,func(q):
+		var p=a+q*z
+		var k=0.0
+		match who:
+			0:k=clampf((-13.0-p.x)/12.0,0,1)*clampf((p.y+26)/26.0,0,1) if n in [1,2,3] else clampf((p.y+20)/22.0,0,1) if n==4 else clampf((absf(p.x)-10)/5.0,0,1)*clampf((p.y+13)/12.0,0,1)
+			1:k=clampf((-15.0-p.x)/11.0,0,1)*clampf((p.y+44)/34.0,0,1) if n in [1,2,3] else clampf((p.y+40)/36.0,0,1)*clampf((9-absf(p.x))/5.0,0,1) if n==4 else 0.0
+			2:k=clampf((-46.0-p.y)/10.0,0,1)*.6
+		return p+h*k*Vector2(1,.6))
+	if n<4:look_out(n)
+	if sets[0][1].has("crown%d"%n):part(sets[0],"crown%d"%n,x)
+## Eyelids and a talking mouth over the painted face.
+func look_out(n:int):
+	var sk=SKIN[who]*light
+	var ink=Color(.24,.1,.1,light.a)
+	if P[EYE]>.5:
+		for e in EYES[who][n]:
+			var c=Vector2(e[0],e[1])
+			var r=Vector2(4.4 if n<2 else 3.2,4.5)
+			draw_colored_polygon(oval(c,r),sk)
+			var joy=P[EYE]>1.5
+			var l=PackedVector2Array()
+			for i in 7:
+				var q=i/6.0*2-1
+				l.append(c+Vector2(q*r.x*.86,(q*q-.6)*2.4 if joy else 1.8-q*q*1.8))
+			draw_polyline(l,ink,1.25,true)
+	if P[MOUTH]>.12 and n<3:
+		var c=Vector2(LIPS[who][n][0],LIPS[who][n][1])
+		var r=Vector2(2.9 if n<2 else 1.9,.7+2.2*P[MOUTH])
+		draw_colored_polygon(oval(c+Vector2(0,.3),r+Vector2(.8,.7)),ink)
+		draw_colored_polygon(oval(c+Vector2(0,.3),r),Color(.72,.2,.24)*light)
+		if P[MOUTH]>.5:draw_colored_polygon(oval(c+Vector2(0,-r.y*.5+.3),Vector2(r.x*.72,r.y*.3)),Color(1,.97,.93)*light)
+static func oval(c:Vector2,r:Vector2)->PackedVector2Array:
+	var o=PackedVector2Array()
+	for i in 14:o.append(c+Vector2(cos(i*TAU/14),sin(i*TAU/14))*r)
+	return o
+func shine(n:Node2D):
+	if not aura or B.is_empty():return
+	var hue=HUE[who]
+	for b in 2:
+		var l=trails[b]
+		if l.size()<2:continue
+		var back=n.get_global_transform().affine_inverse()
+		for i in l.size()-1:
+			var a=(1-l[i][2]/.17)*light.a
+			var c=(1-l[i+1][2]/.17)*light.a
+			if l[i][0].distance_squared_to(l[i+1][0])<.3:continue
+			n.draw_primitive(PackedVector2Array([back*l[i][0],back*l[i][1],back*l[i+1][1],back*l[i+1][0]]),PackedColorArray([Color(1,1,1,a*.9),Color(hue,a*.15),Color(hue,c*.1),Color(hue.lightened(.4),c*.8)]),PackedVector2Array())
+	if P[GLOW]>.05 and who==0:
+		var p=tip(0,52)
+		var q=P[GLOW]*(.92+.08*sin(clock*21))
+		n.draw_texture_rect(blob,Rect2(p-Vector2.ONE*34*q,Vector2.ONE*68*q),false,Color(hue,.75*light.a))
+		n.draw_texture_rect(blob,Rect2(p-Vector2.ONE*15*q,Vector2.ONE*30*q),false,Color(1,1,1,.9*light.a))
+		for i in 4:
+			var d=Vector2.from_angle(clock*2.2+i*PI*.5)
+			var o=d.orthogonal()*1.6*q
+			n.draw_primitive(PackedVector2Array([p+o,p+d*(24 if i%2==0 else 16)*q,p-o]),PackedColorArray([Color(1,1,1,.8*light.a),Color(hue,0),Color(1,1,1,.8*light.a)]),PackedVector2Array())
+	elif P[DRAW]>.5 and who==2:
+		var p=whole()*pj(B.a[2]+B.aim*9)
+		var q=P[DRAW]*(.9+.1*sin(clock*25))
+		n.draw_texture_rect(blob,Rect2(p-Vector2.ONE*17*q,Vector2.ONE*34*q),false,Color(hue,.75*light.a))
+## Nearest of the eight directions: S,SE,E,NE,N,NW,W,SW.
 static func facing(v:Vector2)->int:return posmod(int(roundf((PI*.5-v.angle())/(PI*.25))),8)
 static func toward(from:int,to:int)->int:
 	var d=posmod(to-from+4,8)-4

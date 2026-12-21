@@ -87,6 +87,8 @@ func begin(s:Dictionary,pic:Texture2D):
 	for i in 3:
 		var st=g.stats(i)
 		var d=Doll.new()
+		d.fighting=true
+		d.lively=false
 		d.dress(i,g.looks(i))
 		d.dir=W
 		d.scale=Vector2.ONE*(1.42+(HOME[i].y-560)*.0007)
@@ -257,6 +259,7 @@ func do(u,a:Dictionary,me):
 			FX.play(sky,"aid_3",u.node.position+Vector2(0,-100),{"size":270,"fps":24*pace()})
 			g.sound("sfx_guard",-6)
 			number(u,"מוכנה להגן",Color("#9fc4e8"),24)
+			rest(u)
 			await wait(.6)
 		"bond":await together(u,me)
 		"flee":
@@ -279,9 +282,13 @@ func tween_t(d,to:float,s:float):
 	var w=d.create_tween()
 	w.tween_property(d,"t",to,s/pace())
 func rest(u):
-	u.node.moving=false
-	u.node.play(Doll.IDLE)
-	u.node.dir=W
+	var d=u.node
+	d.moving=false
+	d.dir=W
+	if u.hp<=0:return
+	d.home_clip="guard%d"%u.who if u.st.has("guard") else "tired" if u.hp<u.max*.3 else ""
+	if d.home_clip!="":d.act(d.home_clip,1,true)
+	else:d.play(Doll.IDLE)
 ## Runs up, and plants her feet beside the target.
 func run_to(u,p:Vector2):
 	var d=u.node
@@ -301,10 +308,10 @@ func run_to(u,p:Vector2):
 func hop_back(u):
 	var d=u.node
 	d.dir=W
-	d.play(Doll.JUMP,false)
+	d.act(["back0","back1","back2"][u.who],1,true)
 	d.moving=true
 	d.t=0
-	var s=.44
+	var s=.48 if u.who==1 else .44
 	var from=d.position
 	if sim:
 		d.position=u.home
@@ -355,11 +362,10 @@ func plain(u,v,me):
 	if u.who==1:
 		await run_to(u,v.node.position+Vector2(128 if not v.get("boss",false) else 190,5))
 		if me!=token:return
-		d.play(Doll.ATTACK,false)
-		tween_t(d,3.0,.26)
+		d.act("slash",pace()*.66)
 		var q=await beat(mid(v),.3,true)
 		if me!=token:return
-		tween_t(d,7.9,.34)
+		d.speed=pace()
 		g.sound("sfx_slash")
 		push(d,-34,-.1)
 		spark("s1_0_2",v,190)
@@ -371,13 +377,11 @@ func plain(u,v,me):
 		await chain(u,v,q,me)
 		await hop_back(u)
 	else:
-		d.moving=false
-		d.play(Doll.ATTACK,false)
-		tween_t(d,3.4,.34)
+		d.act("zap" if u.who==0 else "shoot",pace()*(.81 if u.who==0 else 1.4))
 		if u.who==0:FX.play(sky,"s0_0_0",d.position+Vector2(-40,-110),{"size":150,"fps":20*pace()})
 		var q=await beat(mid(v),.42,true)
 		if me!=token:return
-		tween_t(d,7.9,.36)
+		d.speed=pace()
 		g.sound("sfx_magic" if u.who==0 else "sfx_arrow")
 		push(d,-16 if u.who==0 else 14,-.06 if u.who==0 else .05)
 		await shoot("s%d_0_1"%u.who,hand(u),mid(v),150 if u.who==0 else 170)
@@ -400,7 +404,7 @@ func chain(u,v,q:int,me):
 	else:k=10
 	shout(["כוכב וּורד","ורד וחץ","ירח ועלה"][k-8],"")
 	FX.play(sky,"aid_%d"%k,mid(v),{"size":330,"fps":22*pace()})
-	units[pair].node.play(Doll.ATTACK,false,13*pace())
+	units[pair].node.act(["cast","slash","shoot"][pair],pace()*1.4)
 	g.sound("sfx_magic")
 	await wait(.5)
 	if me!=token:return
@@ -417,7 +421,7 @@ func push(d,dx:float,lean:float):
 	w.tween_property(d,"position:x",x,.18/pace()).set_trans(Tween.TRANS_SINE)
 	w.parallel().tween_property(d,"rotation",0.0,.18/pace())
 func mid(v)->Vector2:return v.node.position+Vector2(0,-v.tall*.5)
-func hand(u)->Vector2:return u.node.position+Vector2(-70,-116)
+func hand(u)->Vector2:return u.node.transform*u.node.tip(0,52.0 if u.who==0 else 4.0 if u.who==2 else 30.0)
 func spark(file:String,v,size:float):FX.play(sky,file,mid(v)+Vector2(randf_range(-12,12),randf_range(-14,14)),{"size":size,"fps":24*pace(),"flip":true})
 func shoot(file:String,a:Vector2,b:Vector2,size:float,arc:=0.0):
 	var f=FX.play(sky,file,a,{"size":size,"loops":0,"fps":28,"flip":b.x<a.x})
@@ -444,15 +448,13 @@ func power(u,n:int,v,me):
 	var grand=q[7].begins_with("grand")
 	shade(.62 if grand else .34)
 	if grand:look(d.position.lerp(Vector2(720,405),.45)+Vector2(-40,-60),1.17)
-	d.moving=false
-	d.play(Doll.ATTACK,false)
-	tween_t(d,2.6,.3)
+	d.act(["hold0","fade","aimup" if q[5]=="all" else "aim"][u.who],pace(),true)
 	FX.play(floor_,f+"0",d.position+Vector2(0,-96),{"size":330 if grand else 270,"fps":15*pace()})
 	g.sound("sfx_shadow" if q[8]=="shadow" else "sfx_magic",-3)
 	await wait(.85 if grand else .52)
 	if me!=token:return
 	if q[2]=="aid":
-		tween_t(d,7.9,.4)
+		d.act("aid" if u.who==0 else "wish",pace()*1.3)
 		await grace(u,n,v,pw,me)
 		shade(0)
 		await wait(.3)
@@ -475,14 +477,11 @@ func power(u,n:int,v,me):
 				d.create_tween().tween_property(d,"light:a",1.0,.1/pace())
 			else:await run_to(u,v.node.position+Vector2(128 if not v.get("boss",false) else 190,5))
 			if me!=token:return
-			d.play(Doll.ATTACK,false)
-			d.t=0
-			tween_t(d,3.0,.26)
+			d.act("dash",pace()*.7)
 			r=await beat(mid(v),.32,true)
 			if me!=token:return
 			for i in hits:
-				d.t=3.0
-				tween_t(d,7.9,.3)
+				if i>0:d.act("slash2" if i%2==1 else "slash",pace()*1.2)
 				g.sound("sfx_slash")
 				push(d,-34,-.1)
 				FX.play(sky,f+"1",mid(v),{"size":290,"fps":34*pace(),"flip":true})
@@ -500,9 +499,7 @@ func power(u,n:int,v,me):
 			if me!=token:return
 			for i in hits:
 				FX.play(sky,f+"1",heart,{"size":640 if grand else 500,"fps":(20 if grand else 30)*pace(),"flip":i%2==0})
-				d.play(Doll.ATTACK,false)
-				d.t=0
-				tween_t(d,7.9,.34)
+				d.act("spin",pace()*1.1)
 				if not sim:d.create_tween().tween_property(d,"position",heart+Vector2(-150 if i%2==0 else 150,110),.3/pace())
 				g.sound("sfx_slash")
 				await wait(.5 if grand else .22)
@@ -515,7 +512,7 @@ func power(u,n:int,v,me):
 		"shot":
 			r=await beat(mid(v) if q[5]=="one" else heart,.4,true)
 			if me!=token:return
-			tween_t(d,7.9,.36)
+			d.act("looseup" if u.who==2 else "zap",pace())
 			if q[5]=="all":
 				g.sound("sfx_arrow")
 				for x in list:shoot(f+"1",hand(u),mid(x),190)
@@ -528,8 +525,7 @@ func power(u,n:int,v,me):
 					var x=v
 					if e.has("scatter") and alive(1).size()>0:x=alive(1)[i%alive(1).size()]
 					g.sound("sfx_arrow" if u.who==2 else "sfx_magic")
-					if hits>1:d.t=3.0
-					tween_t(d,7.9,.3)
+					if i>0:d.act("loose" if u.who==2 else "zap",pace()*1.5)
 					await shoot(f+"1",hand(u),mid(x),210 if hits==1 else 160,60 if n==9 else 0)
 					if me!=token:return
 					spark(f+"2",x,230)
@@ -540,7 +536,7 @@ func power(u,n:int,v,me):
 		"beam":
 			r=await beat(mid(v),.42,true)
 			if me!=token:return
-			tween_t(d,5.0,.2)
+			d.act("hold0" if u.who==0 else "aim",pace()*2,true)
 			var a=hand(u)
 			var b=mid(v)
 			g.sound("sfx_beam")
@@ -549,13 +545,13 @@ func power(u,n:int,v,me):
 			shake=9
 			strike(u,v,pw,q[8],r,e)
 			spark(f+"2",v,280)
-			tween_t(d,7.9,.4)
+			d.act("zap" if u.who==0 else "loose",pace())
 			await wait(.4)
 			await chain(u,v,r,me)
 		"at":
 			r=await beat(mid(v),.4,true)
 			if me!=token:return
-			tween_t(d,7.9,.4)
+			d.act(["cast","throw","loose"][u.who],pace()*1.6)
 			FX.play(sky,f+"1",mid(v),{"size":300,"fps":22*pace()})
 			await wait(.45)
 			strike(u,v,pw,q[8],r,e)
@@ -564,7 +560,7 @@ func power(u,n:int,v,me):
 		_:                                           # rain, burst, grand, grandshot
 			r=await beat(heart,.5,true)
 			if me!=token:return
-			tween_t(d,7.9,.45)
+			d.act(["cast","leap","looseup"][u.who],pace()*1.5)
 			if q[7]=="grandshot":
 				g.sound("sfx_arrow")
 				look(Vector2(720,405),1.0,.25)
@@ -635,8 +631,9 @@ func use(u,id:String,v,me):
 	var e=DB.ITEM[id][4]
 	g.spend(id)
 	shout(DB.ITEM[id][0],DB.item_icon(id))
-	u.node.play(Doll.JUMP,false,15*pace())
-	await wait(.35)
+	u.node.prop=K.pic(DB.item_icon(id))
+	u.node.act("drink",pace()*1.7)
+	await wait(.5)
 	if me!=token:return
 	if e.has("delay"):
 		FX.play(sky,"foe_11",Vector2(420,480),{"size":560,"fps":18*pace()})
@@ -668,9 +665,9 @@ func use(u,id:String,v,me):
 func wake(x):
 	var d=x.node
 	var w=d.create_tween().set_parallel()
-	w.tween_property(d,"rotation",0.0,.3)
 	w.tween_property(d,"light",Color.WHITE,.3)
-	rest(x)
+	d.dir=W
+	d.act("rise",1)
 ## All three at once.
 func together(_u,me):
 	g.S.bond=0.0
@@ -680,7 +677,7 @@ func together(_u,me):
 	g.sound("sfx_start")
 	for h in alive(0):
 		h.node.moving=false
-		h.node.play(Doll.JUMP,false,12*pace())
+		h.node.act(["hold0","fade","aimup"][h.who],pace(),true)
 		FX.play(floor_,"s%d_11_0"%h.who,h.node.position+Vector2(0,-96),{"size":290,"fps":14*pace()})
 	await wait(.8)
 	if me!=token:return
@@ -689,7 +686,7 @@ func together(_u,me):
 	if me!=token:return
 	look(Vector2(600,420),1.1)
 	for h in alive(0):
-		h.node.play(Doll.ATTACK,false,13*pace())
+		h.node.act(["grand0","leap","looseup"][h.who],pace()*1.4)
 	var c=Vector2(420,480)
 	FX.play(sky,"s0_11_1",c,{"size":760,"fps":15*pace()})
 	g.sound("sfx_burst")
@@ -768,12 +765,15 @@ func recoil(v,k:float):
 	var push=clampf(14+k*60,14,46)*(1 if v.side==0 else -1)
 	if v.side==1:
 		n.flash(.22)
+		n.act("hit")
 		var b=n.body
 		var w=b.create_tween()
 		w.tween_property(b,"scale",Vector2(.86,1.1),.05)
 		w.tween_property(b,"scale",Vector2(1.08,.92),.08)
 		w.tween_property(b,"scale",Vector2.ONE,.16)
 	else:
+		n.flash(.25)
+		if v.hp>0:n.act("hit",pace())
 		n.light=Color(1.7,1.0,1.0,n.light.a)
 		n.create_tween().tween_property(n,"light",Color(1,1,1,n.light.a),.35)
 	var h=n.position
@@ -794,10 +794,8 @@ func fall(v):
 		var d=v.node
 		number(v,"נחה רגע",SOFT,28)
 		d.moving=false
-		d.play(Doll.IDLE)
-		var w=d.create_tween().set_parallel()
-		w.tween_property(d,"rotation",1.35,.4).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-		w.tween_property(d,"light",Color(.6,.62,.8),.4)
+		d.act("down",1,true)
+		d.create_tween().tween_property(d,"light",Color(.62,.64,.82),.4)
 func heal(v,n:float):
 	if v.hp<=0:return
 	n=minf(n,v.max-v.hp)
@@ -873,6 +871,7 @@ func foe_hit(u,list:Array,sheet:int,pw:float,trick:String,close:bool,me):
 	for v in list:c+=mid(v)/list.size()
 	var q=await beat(c,.56,false)
 	if me!=token:return
+	n.act("attack")
 	g.sound("sfx_shadow" if sheet in [6,9,11] else "sfx_burst" if not close else "sfx_hit",-3)
 	var big=list.size()>1
 	if not close and not big:shoot("foe_%d"%sheet,mid(u),c,240)
@@ -953,8 +952,8 @@ func win(me):
 	for u in units:if u.side==0:
 		if u.hp<=0:wake(u)
 		u.node.moving=false
-		u.node.dir=0
-		u.node.play(Doll.JUMP,true,11)
+		u.node.dir=1
+		u.node.act("cheer%d"%u.who,1,true)
 		if ups[u.who]>0:FX.play(sky,"aid_5",u.node.position+Vector2(0,-110),{"size":330,"fps":17})
 	await wait(.9)
 	for u in units:if u.side==0 and is_instance_valid(u.node):u.node.play(Doll.IDLE)

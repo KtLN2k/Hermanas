@@ -39,7 +39,7 @@ for(const [id,m] of Object.entries(L)){
  const stamp=(x,y,a,b,v=1)=>{for(let j=Math.max(0,Math.floor((y-b)/C));j<=Math.min(H-1,(y+b)/C);j++)for(let i=Math.max(0,Math.floor((x-a)/C));i<=Math.min(W-1,(x+a)/C);i++){const dx=(i*C+C/2-x)/a,dy=(j*C+C/2-y)/b;if(dx*dx+dy*dy<=1)solid[j*W+i]=v;}};
  for(const [k,x,y,s] of props){const q=K[k].foot,z=s/K[k].s;if(!q[0])continue;if(q[0]>180){for(let j=Math.floor((y-q[1]*2+8)/C);j<(y-4)/C;j++)for(let i=Math.floor((x-q[0])/C);i<(x+q[0])/C;i++)if(i>=0&&j>=0&&i<W&&j<H)solid[j*W+i]=1;}else stamp(x,y-q[1]*.5,q[0]*z+7,q[1]*z+7);}
  if(m.gate)stamp(m.gate[0],m.gate[1],10,10,0);
- const doors=(m.door||[]).map(([k,to])=>{const p=props.find(q=>q[0]===k);return{to,at:[Math.round(p[1]+(K[k].door-.5)*432*p[3]),p[2]+14]};});
+ const doors=(m.door||[]).map(([k,to])=>{const p=props.find(q=>q[0]===k);return{to,at:[Math.round(p[1]+(K[k].door-.5)*432*p[3]),p[2]+14],k,prop:[p[1],p[2],p[3]]};});
  const start=[Math.floor(m.spawn[0]/C),Math.floor(m.spawn[1]/C)],seen=new Uint8Array(W*H),q=[start];seen[start[1]*W+start[0]]=1;if(solid[start[1]*W+start[0]]){console.log('!!',id,'spawn is solid');bad++;}
  while(q.length){const[i,j]=q.pop();for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const x=i+a,y=j+b;if(x<0||y<0||x>=W||y>=H||seen[y*W+x]||solid[y*W+x])continue;seen[y*W+x]=1;q.push([x,y]);}}
  const reach=(x,y,r)=>{for(let j=Math.floor((y-r)/C);j<=(y+r)/C;j++)for(let i=Math.floor((x-r)/C);i<=(x+r)/C;i++)if(i>=0&&j>=0&&i<W&&j<H&&seen[j*W+i]&&Math.hypot(i*C+10-x,j*C+10-y)<=r)return true;return false;};

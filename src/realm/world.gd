@@ -5,7 +5,7 @@ const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
 const Actor=preload("res://src/realm/actor.gd")
 const FX=preload("res://src/realm/fx.gd")
-const HERO=.72
+const HERO=.84
 const RUN=272.0
 const WALK=132.0
 const WATER="shader_type canvas_item;
@@ -37,6 +37,8 @@ var path=[]
 var goal=null
 var spots=[]               # things to touch or talk to
 var people=[]
+var cat                     # Ginger, the neighbour's cat
+var doorways=[]
 var foes=[]
 var tall=[]
 var lamps=[]
@@ -77,7 +79,7 @@ func open(name:String,from:="",at=null):
 		K.forget("map/")
 	id=name
 	m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%name))
-	spots=[];people=[];foes=[];tall=[];lamps=[];levers=[];spikes=[];gate_cells=[];gate=null;boss=null;path=[];goal=null;near=null;focus=null;strike=-1;leap=-1;air=0;reveal=0
+	spots=[];people=[];doorways=[];cat=null;foes=[];tall=[];lamps=[];levers=[];spikes=[];gate_cells=[];gate=null;boss=null;path=[];goal=null;near=null;focus=null;strike=-1;leap=-1;air=0;reveal=0
 	cols=int(m.w)/cell
 	rows=int(m.h)/cell
 	solid=PackedByteArray()
@@ -117,7 +119,21 @@ func open(name:String,from:="",at=null):
 		if not on:spots.append({"p":Vector2(l[0],l[1]+18),"r":80,"kind":"lever","i":i,"text":"למשוך בידית"})
 	for q in m.spikes:spikes.append([add_prop(["seal",q[0],q[1],.46,false],mats),add_prop(["spikes",q[0],q[1],.46,false],mats),Vector2(q[0],q[1])])
 	build_grid()
-	for d in m.doors:spots.append({"p":Vector2(d.at[0],d.at[1]),"r":52,"kind":"door","to":d.to,"text":""})
+	for d in m.doors:
+		var s={"p":Vector2(d.at[0],d.at[1]),"r":52,"kind":"door","to":d.to,"text":""}
+		var w=Doorway.new()
+		w.w=self
+		w.position=s.p+Vector2(0,-6)
+		if d.has("prop") and Doorway.SHAPE.has(d.k):
+			var q=Doorway.SHAPE[d.k]
+			var pp=Vector2(d.prop[0],d.prop[1])
+			var sc=float(d.prop[2])*432.0
+			w.position=pp+Vector2(0,8)
+			w.frame=Rect2(Vector2((q[0]-.5)*sc,(q[1]-.965)*sc-8),Vector2(q[3]*sc,(q[2]-q[1])*sc))
+		stage.add_child(w)
+		s["way"]=w
+		doorways.append(w)
+		spots.append(s)
 	for e in m.exits:spots.append({"p":Vector2(e.at[0],e.at[1]),"r":90 if e.side in ["n","s","e","w"] else 62,"kind":"exit","to":e.to,"side":e.side,"need":int(e.get("need",0)),"text":""})
 	if m.lair:spots.append({"p":Vector2(m.lair[0],m.lair[1]+14),"r":66,"kind":"lair","to":"lair_"+name,"text":""})
 	for n in m.npcs:
@@ -159,9 +175,12 @@ func open(name:String,from:="",at=null):
 		if flag("boss"):spots.append({"p":boss.position+Vector2(0,50),"r":130,"kind":"friend","i":int(m.boss[0]),"text":"לשוחח עם "+DB.BOSS[int(m.boss[0])][0]})
 		else:glow_at(boss.position+Vector2(0,-90),460,Color("#a86bff"),.5)
 	if float(m.dark)>.05:darkness()
+	pets()
 	cam.zoom=Vector2.ONE*(.9 if m.biome=="room" else .95)
 	dress()
 	place(from,at)
+	for s in spots:if s.kind=="door" and s.to==from and from!="":s.way.swing(here())
+	if cat and cat.get_meta("mode")=="follow":cat.position=here()+Vector2(-60,14)
 func sheet_of(size:Vector2,code:String,d:={})->Sprite2D:
 	var s=Sprite2D.new()
 	s.texture=K.pic("res://art/ui/white.png")
@@ -341,8 +360,8 @@ func dress():
 	for d in dolls:d.queue_free()
 	dolls=[]
 	var keep=[]
-	for i in 3:
-		var who=(int(g.S.lead)+i)%3
+	for i in 1:
+		var who=int(g.S.lead)
 		var d=Doll.new()
 		d.scale=Vector2.ONE*HERO
 		d.dress(who,g.looks(who))
@@ -355,9 +374,10 @@ func refresh():
 	var d=[]
 	for x in dolls:d.append([x.position,x.dir])
 	dress()
-	for i in 3:
-		dolls[i].position=d[i][0]
-		dolls[i].dir=d[i][1]
+	dolls[0].position=d[0][0]
+	dolls[0].dir=d[0][1]
+	dolls[0].yaw=dolls[0].goal()
+	dolls[0].act("show" if randf()<.5 else "surprise",1.3)
 func want()->Vector2:
 	if g.locked() or frozen or strike>=0:return Vector2.ZERO
 	var v=Vector2(Input.get_axis("ui_left","ui_right"),Input.get_axis("ui_up","ui_down"))
@@ -394,6 +414,7 @@ func _process(dt):
 		traps(dt)
 		sense()
 	villagers(dt)
+	kitty(dt)
 	fade(dt)
 	view(dt)
 func step(dt):
@@ -468,6 +489,7 @@ func beside(i:int)->Vector2:
 	var q=here()+Vector2(-f.y*66,f.x*44)*(1 if i==1 else -1)-Vector2(f.x*40,f.y*24)
 	return q if fits(q) and clear(here(),q) else trail[i*18]
 func follow(dt):
+	if dolls.size()<3:return
 	if still<.28:camp=[]
 	elif camp.is_empty():camp=[null,beside(1),beside(2)]
 	glance-=dt
@@ -508,7 +530,7 @@ func swing():
 	strike=0
 	var d=lead()
 	d.moving=false
-	d.play(Doll.ATTACK,false,15)
+	d.act(["swing","slash","shoot"][d.who],1.25)
 	g.sound(["sfx_magic","sfx_slash","sfx_arrow"][d.who],-5)
 	var reach=[170,130,300][d.who]
 	var best=null
@@ -658,6 +680,25 @@ func sense():
 func enter(s):
 	armed=false
 	path=[]
+	if s.kind=="door" and int(s.get("need",0))<=int(g.S.seals) and not g.busy:
+		frozen=true
+		var d=lead()
+		d.dir=4
+		d.play(Doll.WALK)
+		d.moving=true
+		var w=create_tween()
+		w.tween_method(func(q):
+			d.position=d.position.lerp(s.p+Vector2(0,-4),q*.3)
+			d.t+=.35,0.0,1.0,.28)
+		s.way.swing(d.position)
+		await get_tree().create_timer(.3).timeout
+		d.moving=false
+		d.play(Doll.IDLE)
+		create_tween().tween_property(d,"light:a",0.0,.25)
+		await get_tree().create_timer(.2).timeout
+		frozen=false
+		g.travel(s.to,id)
+		return
 	if int(s.get("need",0))>int(g.S.seals):
 		g.toast("הדרך נעולה. צריך %d חותמות כוכב, ויש לכן %d."%[s.need,g.S.seals])
 		var back=Vector2(m.w,m.h)*.5-s.p
@@ -708,6 +749,7 @@ func calm(f):
 	f.queue_free()
 func pull(s):
 	set_flag("lever%d"%s.i)
+	lead().act("pull")
 	spots.erase(s)
 	levers[s.i].texture=K.pic(kinds.leveron.f+".webp")
 	g.sound("sfx_lever")
@@ -731,7 +773,92 @@ func pull(s):
 	await get_tree().create_timer(1.0).timeout
 	focus=null
 	frozen=false
+## Ginger: wanders in the grove until caught, walks home behind the leader, then lives by the neighbour.
+func pets():
+	if not g.S.quests.has("cat"):return
+	var st=int(g.S.quests.cat)
+	var at=Vector2.ZERO
+	var mode=""
+	if st==0 and id=="grove":
+		at=Vector2(2050,1560)
+		mode="wild"
+	elif st>=1 and not id.begins_with("lair_"):
+		at=here()+Vector2(-60,14)
+		mode="follow"
+	elif st<0 and id=="village":
+		at=Vector2(1080,1560)
+		mode="home"
+	if mode=="":return
+	cat=Actor.new()
+	cat.setup("pet",0,.24)
+	cat.position=nearest(at) if mode!="follow" else at
+	cat.set_meta("home",cat.position)
+	cat.set_meta("to",cat.position)
+	cat.set_meta("wait",1.0)
+	cat.set_meta("mode",mode)
+	stage.add_child(cat)
+	if mode=="wild":spots.append({"p":cat.position,"r":70,"kind":"pet","who":cat,"text":"להרים את ג׳ינג׳י"})
+func kitty(dt):
+	if cat==null or not is_instance_valid(cat):return
+	var mode=cat.get_meta("mode")
+	var p=here()
+	var d=p-cat.position
+	if mode=="follow":
+		var ang=PI*.5-lead().dir*PI*.25
+		var to=p-Vector2.from_angle(ang)*34+Vector2.from_angle(ang+PI*.5)*62+Vector2(0,12)
+		var gap=to-cat.position
+		if gap.length()>14:
+			cat.walking=true
+			cat.position+=gap.limit_length(minf(gap.length(),maxf(run,WALK)*1.08*dt))
+			cat.look(gap)
+		else:
+			cat.walking=false
+			if absf(d.x)>8:cat.face=signf(d.x)
+		if gap.length()>600:cat.position=to
+		return
+	var w=float(cat.get_meta("wait"))-dt
+	var to=cat.get_meta("to")
+	if mode=="wild" and d.length()<190 and run>200:          # running at him scares him off
+		var away=cat.position-d.normalized()*160
+		if free_at(away):
+			cat.set_meta("to",away)
+			to=away
+			if w<0:
+				g.toast("ג׳ינג׳י נבהל! מתקרבים אליו לאט, בהליכה.")
+				w=4
+	elif d.length()<110:
+		cat.walking=false
+		cat.look(d)
+		cat.set_meta("wait",w)
+		return
+	if cat.position.distance_to(to)>6:
+		go(cat,to,(150.0 if mode=="wild" and run>200 else 70.0)*dt)
+		cat.look(to-cat.position)
+		if not cat.walking:cat.set_meta("to",cat.position)
+	else:
+		cat.walking=false
+		if w<0:
+			w=randf_range(1.4,4.0)
+			var q=cat.get_meta("home")+Vector2(randf_range(-160,160),randf_range(-90,90))
+			if free_at(q) and clear(cat.position,q):cat.set_meta("to",q)
+			if randf()<.3:cat.act("look")
+	cat.set_meta("wait",w)
+func catch(s):
+	if cat==null:return
+	spots.erase(s)
+	lead().act("pick")
+	cat.act("happy")
+	cat.set_meta("mode","follow")
+	g.S.quests["cat"]=1
+	g.sound("sfx_perfect")
+	g.toast("ג׳ינג׳י מגרגר ובא איתכן. מחזירים אותו לעלמה בכפר!","pet/0.webp")
+func cat_home():
+	if cat==null:return
+	cat.set_meta("mode","home")
+	cat.set_meta("home",cat.position)
+	cat.act("happy")
 func open_chest(s):
+	lead().act("open")
 	spots.erase(s)
 	set_flag("chest%d"%s.i)
 	frozen=true
@@ -742,3 +869,66 @@ func open_chest(s):
 	FX.play(stage,"act_13",s.node.position+Vector2(0,-30),{"size":230,"z_index":5})
 	await get_tree().create_timer(.42).timeout
 	frozen=false
+
+## A door that can be entered: a warm glow on the step, a small golden arrow over the painted door
+## when a sister comes near, and the door itself swinging inward onto a lit room.
+class Doorway extends Node2D:
+	## per building: door centre, top, bottom (fractions of the picture) and width
+	const SHAPE={"b0":[.494,.65,.906,.19],"b1":[.525,.669,.906,.165],"b2":[.48,.65,.906,.165],"b3":[.506,.656,.906,.19],"b4":[.509,.675,.925,.195],"b5":[.519,.663,.9,.175],"b6":[.515,.65,.888,.158],"b8":[.409,.638,.875,.145]}
+	var w
+	var frame=Rect2()
+	var open=0.0
+	var hold=0.0
+	var t=0.0
+	func swing(_from:Vector2):
+		open=0.001
+		hold=0.0
+	func _process(dt):
+		t+=dt
+		if open>0:
+			if open<1:open=minf(1.0,open+dt*3.4)
+			else:
+				hold+=dt
+				if hold>.8:open=0
+		queue_redraw()
+	func arch(r:Rect2,shrink:=1.0)->PackedVector2Array:
+		var out=PackedVector2Array()
+		var rad=r.size.x*.5
+		out.append(Vector2(r.position.x,r.end.y))
+		for i in 15:
+			var k=PI+i/14.0*PI
+			out.append(Vector2(r.position.x+rad+rad*cos(k)*shrink*2.0*.5+rad*(shrink-1.0),r.position.y+rad+rad*sin(k)))
+		out.append(Vector2(r.position.x+r.size.x*shrink,r.end.y))
+		return out
+	func _draw():
+		var d=w.here().distance_to(global_position)
+		var near=clampf(1.0-(d-120)/300.0,0,1)
+		var glow=K.pic("res://art/ui/fx_glow.png")
+		var foot=Vector2(frame.get_center().x,frame.end.y+14) if frame.size.x>0 else Vector2(0,-8)
+		draw_texture_rect(glow,Rect2(foot+Vector2(-56,-18),Vector2(112,36)),false,Color(1,.8,.45,.16+.3*near))
+		var q=0.0
+		if open>0:q=ease(open,.5) if hold<=0 else maxf(0,1.0-hold/.8)
+		if frame.size.x>0 and q>0:
+			var a=clampf(q*6,0,1)
+			draw_colored_polygon(arch(frame),Color(.12,.06,.04,a))
+			draw_texture_rect(glow,frame.grow_individual(10,0,10,6),false,Color(1,.74,.38,.9*q))
+			var turn=q*1.25
+			var leaf=cos(turn)
+			var lr=Rect2(frame.position,frame.size)
+			var p=arch(lr,leaf)
+			var wood=Color(.42,.25,.13).darkened(.35*sin(turn))
+			draw_colored_polygon(p,Color(wood,a))
+			for k in 3:
+				var x=lr.position.x+lr.size.x*leaf*(k+1)/4.0
+				draw_line(Vector2(x,lr.position.y+lr.size.x*.5*(1.0-absf(k-1)*.1)),Vector2(x,lr.end.y-2),Color(.2,.1,.05,a*.6),2.0)
+			draw_circle(Vector2(lr.position.x+lr.size.x*leaf*.78,lr.position.y+lr.size.y*.55),4.0*leaf+1,Color(1,.82,.4,a))
+		if near>0 and q<=0 and d>70:
+			var top=(frame.position.y if frame.size.x>0 else -110.0)-40
+			var c=Vector2(frame.get_center().x if frame.size.x>0 else 0.0,top+sin(t*3.4)*6)
+			var al=near
+			var k=1.9
+			draw_texture_rect(glow,Rect2(c+Vector2(-44,-40),Vector2(88,78)),false,Color(1,.8,.4,al*.7))
+			var o=PackedVector2Array([c+Vector2(-15,-11)*k,c+Vector2(0,5)*k,c+Vector2(15,-11)*k,c+Vector2(15,-3)*k,c+Vector2(0,13)*k,c+Vector2(-15,-3)*k])
+			draw_colored_polygon(o,Color(.25,.1,.12,al*.85))
+			var n=PackedVector2Array([c+Vector2(-11,-8)*k,c+Vector2(0,3)*k,c+Vector2(11,-8)*k,c+Vector2(11,-4)*k,c+Vector2(0,8)*k,c+Vector2(-11,-4)*k])
+			draw_colored_polygon(n,Color(1,.88,.45,al))

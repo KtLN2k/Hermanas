@@ -11,7 +11,7 @@ const Weather=preload("res://src/realm/weather.gd")
 const Cover=preload("res://src/realm/cover.gd")
 var save_path="user://hermanas-v3.json"
 var S={}
-var conf={"music":.8,"sound":.9,"ease":false,"full":false}
+var conf={"music":.8,"sound":.9,"ease":false,"full":false,"slot":0}
 var world
 var fight
 var ui
@@ -37,6 +37,8 @@ var players={}
 var tune=""
 var tune_player
 var old_tunes=[]
+var air_player                  # the sound of the place under the music
+var air_name=""
 var intro=0.0
 var shut=false
 func fresh()->Dictionary:
@@ -45,7 +47,7 @@ func fresh()->Dictionary:
 		var sk={}
 		for k in DB.START_SKILL[i]:sk[str(k)]=1
 		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
-	return {"v":3,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[]}
+	return {"v":3,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
 func _ready():
 	randomize()
 	S=fresh()
@@ -76,6 +78,22 @@ func _ready():
 	scr=Screens.new()
 	scr.g=self
 	title()
+static func slot_path(i:int)->String:return "user://hermanas-v3.json" if i==0 else "user://hermanas-v3-%d.json"%i
+## What a saved journey looks like from outside: where, how far, how long ago.
+func slot_info(i:int)->Dictionary:
+	var p=slot_path(i) if save_path.begins_with("user://hermanas-v3") else save_path
+	if not FileAccess.file_exists(p):return {}
+	var d=JSON.parse_string(FileAccess.get_file_as_string(p))
+	if not d is Dictionary:return {}
+	var lv=0
+	for h in d.get("party",[]):lv=maxi(lv,int(h.get("lv",1)))
+	var nm=str(d.get("map","village"))
+	if ResourceLoader.exists("res://data/maps/%s.json"%nm) or FileAccess.file_exists("res://data/maps/%s.json"%nm):nm=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%nm)).name
+	return {"map":nm,"lv":lv,"seals":int(d.get("seals",0)),"time":float(d.get("time",0)),"saved":float(d.get("saved",0)),"lead":int(d.get("lead",0)),"coins":int(d.get("coins",0))}
+func use_slot(i:int):
+	conf.slot=i
+	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(i)
+	store_conf()
 func title():
 	mode="title"
 	intro=0
@@ -87,6 +105,7 @@ func title():
 		cover=Cover.new()
 		add_child(cover)
 	sky.set_biome("night")
+	air("night")
 	music("theme")
 	veil=1
 	veil_to=0
@@ -107,6 +126,7 @@ func _process(dt):
 		if p.volume_db<-50:
 			old_tunes.erase(p)
 			p.queue_free()
+	if air_player:air_player.volume_db=move_toward(air_player.volume_db,linear_to_db(maxf(.0001,conf.sound))-(15.0 if mode=="field" else 60.0),dt*(20 if mode=="field" else 40))
 	if tune_player:tune_player.volume_db=move_toward(tune_player.volume_db,linear_to_db(maxf(.0001,conf.music))-7-(5 if talk.size()>0 else 0),dt*30)
 # ------------------------------------------------------------------ input
 func _input(e):
@@ -150,6 +170,7 @@ func tap(p:Vector2):
 	if ui.press(p):return
 	if mode=="title" and scr.name=="" and intro>1.0 and scr.page==0:
 		scr.page=1
+		if cover:cover.cheer()
 		sound("sfx_start")
 	elif mode=="fight":fight.tap()
 	elif mode=="field" and not locked():world.tap(get_viewport().get_canvas_transform().affine_inverse()*p)
@@ -166,6 +187,7 @@ func key(k:int):
 			if k==KEY_ESCAPE:scr.close()
 		elif scr.page==0:
 			scr.page=1
+			if cover:cover.cheer()
 			sound("sfx_start")
 		elif go:start(FileAccess.file_exists(save_path))
 	elif mode=="fight":fight.key(k,go)
@@ -248,9 +270,11 @@ func arrive(to:String,from:="",at=null):
 	S.map=to
 	if to in DB.PIN and not to in S.portals:S.portals.append(to)
 	sky.set_biome(world.m.biome)
+	air(world.m.biome)
 	music("boss" if to.begins_with("lair_") else world.m.tune)
 	banner=[world.m.name,3.2]
 	S.at=[world.here().x,world.here().y]
+	if world.m.safe and not to.begins_with("lair_"):S.rest=[to,S.at[0],S.at[1]]
 	store()
 func greet():
 	var m=S.map
@@ -270,6 +294,24 @@ func say(rows:Array,then:=Callable()):
 	talk_t=0
 	talk_done=then
 	sound("sfx_open",-12)
+	speaking()
+## the one who speaks moves with her words: the leader talks, waves, wonders, gasps
+func speaking():
+	if mode!="field" or talk_at>=talk.size() or world.dolls.is_empty():return
+	var who=str(talk[talk_at][0])
+	var line=str(talk[talk_at][1])
+	var d=world.lead()
+	if who==str(S.lead):
+		var n="talk"
+		if "!" in line:n=["surprise","talk","nod"].pick_random() if line.length()<30 else "talk"
+		elif "?" in line:n=["think","look"].pick_random()
+		elif line.length()<18:n=["nod","wave"].pick_random()
+		d.act(n,1.1)
+	elif who.length()==1 and randf()<.5:d.act("nod",1.0)
+	elif d.clip in ["talk","think"]:d.play(0)
+	for s in world.spots:
+		if s.kind=="npc" and s.has("who") and is_instance_valid(s.who) and s.who.position.distance_to(world.here())<260:
+			s.who.act("talk" if who.length()>1 else "look")
 func next_line():
 	var full=talk[talk_at][1].length()/42.0
 	if talk_t<full:
@@ -279,8 +321,10 @@ func next_line():
 	talk_t=0
 	sound("sfx_open",-14)
 	if talk_at>=talk.size():end_talk()
+	else:speaking()
 func end_talk():
 	talk=[]
+	if mode=="field" and not world.dolls.is_empty() and world.lead().clip in ["talk","think"]:world.lead().play(0)
 	var f=talk_done
 	talk_done=Callable()
 	if f.is_valid():f.call()
@@ -302,7 +346,11 @@ func close_popup():
 # ------------------------------------------------------------------ touching the world
 func use(s):
 	match s.kind:
-		"npc":chat(s.i)
+		"npc":
+			if s.has("who"):s.who.act("talk")
+			world.lead().act("wave" if randf()<.4 else "talk",1.2)
+			chat(s.i)
+		"pet":world.catch(s)
 		"friend":say([["boss/%d"%s.i,["החול שקט היום.","לילה טוב, ציידות חלומות.","הגן פורח. תודה לכן.","האביר שומר עליכן.","עוד בוקר. איזה יופי.","לה… לה… לה.","השלג רך מתמיד.","קחו רימון לדרך.","הזמן זז. ואני רגוע."][s.i]]])
 		"lever":world.pull(s)
 		"chest":chest(s)
@@ -310,6 +358,8 @@ func use(s):
 		"shrine":
 			heal_all()
 			S.at=[world.here().x,world.here().y]
+			S.rest=[S.map,S.at[0],S.at[1]]
+			world.lead().act("wish",1.4)
 			store()
 			FX.play(world.top,"act_16",s.p+Vector2(0,-100),{"size":320})
 			for d in world.dolls:FX.play(world.top,"aid_1",d.position+Vector2(0,-40),{"size":150})
@@ -382,6 +432,7 @@ func sleep(cost:int):
 	await get_tree().create_timer(1.9).timeout
 	heal_all()
 	S.at=[world.here().x,world.here().y]
+	S.rest=[S.map,S.at[0],S.at[1]]
 	store()
 	veil_to=0
 	busy=false
@@ -405,6 +456,8 @@ func finish(k:String):
 	if q[3]=="bring":spend(q[4],q[5])
 	S.quests[k]=-1
 	S.bond=minf(1,S.bond+.25)
+	if k=="cat":world.cat_home()
+	for s in world.spots:if s.kind=="npc" and int(s.i)==int(q[0]) and s.has("who"):s.who.act("happy")
 	var d=q[7].duplicate()
 	d["b6"]=q[6]
 	for h in S.party:gain(h,20+q[6]/3)
@@ -673,13 +726,20 @@ func fight_over(win:bool,spec:Dictionary,fled:=false):
 		if spec.has("from") and is_instance_valid(spec.from):world.calm(spec.from)
 	elif not fled:
 		heal_all()
-		world.open(S.map,"",Vector2(S.at[0],S.at[1]) if S.at is Array else null)
+		var back=S.rest if S.rest is Array else ["village",1700,1480]
+		S.map=str(back[0])
+		S.at=[float(back[1]),float(back[2])]
+		world.open(S.map,"",Vector2(S.at[0],S.at[1]))
+		sky.set_biome(world.m.biome)
+		music(world.m.tune)
+		banner=[world.m.name,3.2]
+		world.lead().act("rise",.8)
 	veil_to=0
 	busy=false
 	S.at=[world.here().x,world.here().y] if win else S.at
 	store()
 	if win and spec.has("boss"):boss_calmed(spec.boss)
-	elif not win and not fled:say([["lily","ששש. זה היה רק חלום רע. נחתן, ואפשר לנסות שוב."],["1","הפעם אני הולכת ראשונה."]])
+	elif not win and not fled:say([["lily","ששש. זה היה רק חלום רע. החזרתי אתכן למקום בטוח לנוח."],["1","הפעם אני הולכת ראשונה."]])
 func boss_meet(b):
 	if locked():return
 	world.path=[]
@@ -707,6 +767,7 @@ func note_foe(k:int):
 # ------------------------------------------------------------------ memory
 func store():
 	if mode=="title":return
+	S.saved=Time.get_unix_time_from_system()
 	var f=FileAccess.open(save_path,FileAccess.WRITE)
 	if f:f.store_string(JSON.stringify(S))
 func restore():
@@ -718,11 +779,31 @@ func restore():
 func load_conf():
 	var c=ConfigFile.new()
 	if c.load("user://hermanas-v3.cfg")==OK:for k in conf:conf[k]=c.get_value("a",k,conf[k])
+	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(int(conf.slot))
 	if conf.full and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 func store_conf():
 	var c=ConfigFile.new()
 	for k in conf:c.set_value("a",k,conf[k])
 	c.save("user://hermanas-v3.cfg")
+## birds in the meadows, the sea on the coast, wind on the peaks, crickets at night, fire, caves
+func air(biome:String):
+	var n={"meadow":"birds","jungle":"birds","beach":"sea","desert":"wind","snow":"wind","night":"night","ember":"fire","cave":"cave","temple":"cave","room":""}.get(biome,"cave" if biome.ends_with("lair") else "")
+	if n==air_name:return
+	air_name=n
+	if air_player:
+		var old=air_player
+		create_tween().tween_property(old,"volume_db",-60.0,1.2).finished.connect(old.queue_free)
+		air_player=null
+	if n=="":return
+	var s=load("res://music/amb_%s.wav"%n)
+	if not s is AudioStreamWAV:return
+	s.loop_mode=AudioStreamWAV.LOOP_FORWARD
+	s.loop_end=int(s.get_length()*s.mix_rate)
+	air_player=AudioStreamPlayer.new()
+	air_player.stream=s
+	air_player.volume_db=-50
+	add_child(air_player)
+	air_player.play()
 func music(n:String):
 	if tune==n:return
 	tune=n

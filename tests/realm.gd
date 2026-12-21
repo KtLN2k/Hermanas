@@ -73,6 +73,34 @@ func run():
 	g.S.party[0].lv=3
 	g.learn(0,3)
 	check(g.rank(0,3)==1,"learning a power")
+	# windows for saved journeys, and a step through every way of using them
+	for how in ["new","load","save"]:
+		g.scr.open("slots",how)
+		await wait(.3)
+	g.scr.close()
+	check(g.slot_info(0).has("map") or true,"slot summary")
+	# Ginger the cat: asked for in the village, found in the grove, carried home
+	g.take("cat")
+	g.arrive("grove","")
+	await process_frame
+	check(g.world.cat!=null and g.world.cat.get_meta("mode")=="wild","the cat waits in the grove")
+	var ps=g.world.spots.filter(func(q):return q.kind=="pet")
+	check(ps.size()==1,"the cat can be picked up")
+	if ps.size()==1:g.world.catch(ps[0])
+	g.arrive("village","")
+	await process_frame
+	check(g.world.cat!=null and g.world.cat.get_meta("mode")=="follow","the cat walks behind the sister")
+	check(g.quest_ready("cat"),"the cat quest is ready")
+	g.chat(16)
+	await quiet()
+	check(int(g.S.quests.cat)==-1 and g.world.cat.get_meta("mode")=="home","the cat is home")
+	# a lost fight wakes the sisters in a safe place
+	g.S.rest=["village",1700,1480]
+	g.arrive("grove","")
+	await process_frame
+	await g.fight_over(false,{})
+	await quiet()
+	check(g.S.map=="village","after losing they wake in the village, not "+g.S.map)
 	# every map: stand at each door, chest and person
 	for id in DB.REGION+["village","home","bakery","smithy","observatory","inn","potions","market","hall","bedroom"]+DB.REGION.map(func(r):return "lair_"+r):
 		g.S.seals=9

@@ -43,7 +43,7 @@ func place(map:String,at=null):
 	g.arrive(map,"")
 	await quiet()
 	if at!=null:
-		for i in 3:g.world.dolls[i].position=Vector2(at[0]+i*-46,at[1]+i*8)
+		for i in g.world.dolls.size():g.world.dolls[i].position=Vector2(at[0]+i*-46,at[1]+i*8)
 	await wait(1.2)
 	await quiet()
 	g.banner[1]=0
@@ -64,6 +64,9 @@ func run():
 				g.title()
 				await wait(2.6)
 				await snap("title")
+				for k in 4:
+					await wait(1.6)
+					await snap("title%d"%k)
 			"map":                                   # map:grove[:x:y]
 				rich()
 				await place(q[1],[int(q[2]),int(q[3])] if q.size()>3 else null)
@@ -76,11 +79,51 @@ func run():
 				await wait(.9)
 				await snap("win_"+q[1]+("_"+q[2] if q.size()>2 else "")+("_"+q[3] if q.size()>3 else ""))
 				g.scr.close()
+			"cat":                                   # cat:grove or cat:village — Ginger wild, or walking behind
+				rich()
+				g.S.quests["cat"]=0 if q[1]=="grove" else 1
+				g.mode="field"
+				g.scr.close()
+				g.arrive(q[1],"",Vector2(1900,1500) if q[1]=="grove" else Vector2(1060,1640))
+				for f in g.world.foes:f.queue_free()
+				g.world.foes=[]
+				await quiet()
+				await wait(1.0)
+				g.banner[1]=0
+				if q[1]=="grove":
+					g.world.lead().position=g.world.cat.position+Vector2(150,40)
+					g.world.cat.walking=true
+				else:g.world.cat.position=g.world.here()+Vector2(-70,10)
+				await wait(.6)
+				await snap("cat_"+q[1])
+			"door":                                  # door:x:y — the sister steps up to a door, which swings open
+				rich()
+				await place("village",[int(q[1]),int(q[2])])
+				await wait(.3)
+				await snap("door_near")
+				for sp in g.world.spots:
+					if sp.kind=="door" and sp.p.distance_to(g.world.here())<200:
+						sp.way.swing(g.world.here())
+						g.world.lead().dir=4
+						g.world.lead().position=sp.p+Vector2(0,-2)
+				await wait(.3)
+				await snap("door_open")
+			"slots":
+				rich()
+				g.store()
+				g.title()
+				await wait(1.6)
+				g.scr.page=1
+				g.scr.open("slots","load")
+				await wait(.6)
+				await snap("slots")
+				g.scr.close()
 			"press":                                 # the opening menu, then a new journey from its first words
 				g.title()
 				await wait(2.0)
 				g.scr.page=1
-				await wait(.3)
+				g.cover.cheer()
+				await wait(.5)
 				await snap("press_menu")
 				g.start(false)
 				await wait(2.6)
