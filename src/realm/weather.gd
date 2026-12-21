@@ -97,12 +97,44 @@ func _process(dt):
 		b[0]+=v*b[2]*dt-d*b[2]*.9
 		b[0]=Vector2(fposmod(b[0].x+30,1500)-30,fposmod(b[0].y+30,870)-30)
 	queue_redraw()
+var edge_fade:GradientTexture2D
+func atmosphere(screen:Rect2):
+	if edge_fade==null:
+		edge_fade=GradientTexture2D.new()
+		edge_fade.width=256
+		edge_fade.height=144
+		edge_fade.fill=GradientTexture2D.FILL_RADIAL
+		edge_fade.fill_from=Vector2(.5,.47)
+		edge_fade.fill_to=Vector2(1,1)
+		var ramp=Gradient.new()
+		ramp.offsets=PackedFloat32Array([0,.53,.82,1.0])
+		ramp.colors=PackedColorArray([Color(1,1,1,0),Color(1,1,1,0),Color(1,1,1,.34),Color.WHITE])
+		edge_fade.gradient=ramp
+	draw_texture_rect(edge_fade,screen,false,Color(.027,.018,.108,.35+evening*.17))
+	if g.mode!="field" or not CLIMATE.has(biome):return
+	var glow=K.pic("res://art/ui/fx_glow.png")
+	var clear=(1-rain)*(1-evening)
+	if biome in ["meadow","jungle","beach","snow","desert","temple"] and clear>.01:
+		var x=180+1080*smoothstep(.0,.54,clock()/DAY)
+		var light=Color("#ffcd86").lerp(Color("#fff4ce"),1-dusk)
+		draw_texture_rect(glow,Rect2(x-660,-425,1320,985),false,Color(light,.21*clear))
+		for j in 3:
+			var phase=0 if g.conf.reduce else sin(t*.23+j)
+			draw_set_transform(Vector2(x+j*102-86,125),.38+phase*.022,Vector2(1,1))
+			draw_texture_rect(glow,Rect2(-90,-651,180,1302),false,Color(light,clear*(.062+phase*.014)))
+		draw_set_transform(Vector2.ZERO)
+	if evening>.1 or biome=="night":
+		var pos=(g.get_viewport().get_canvas_transform()*g.world.here())/scale
+		var amount=1.0 if biome=="night" else evening
+		draw_texture_rect(glow,Rect2(pos-Vector2(212,232),Vector2(424,404)),false,Color(1,.78,.44,.17*amount))
+
 func _draw():
 	var screen=Rect2(0,0,1440,810)
 	if dusk>0:draw_rect(screen,Color(1,.49,.2,.105*dusk))
 	if evening>0:draw_rect(screen,Color(.06,.09,.32,.28*evening))
 	if biome=="desert":draw_rect(screen,Color(.99,.69,.36,.105*gust))
 	if biome=="snow":draw_rect(screen,Color(.72,.84,1,.11*gust))
+	atmosphere(screen)
 	if rain>.001:
 		draw_rect(screen,Color(.09,.19,.36,.16*rain))
 		for i in (36 if g.conf.reduce else drops.size()):

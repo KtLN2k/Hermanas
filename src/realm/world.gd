@@ -74,6 +74,7 @@ var shake=0.0
 var reveal=0.0
 var frozen=false
 var camp=[]
+var shadows
 var glance=3.0
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -116,6 +117,8 @@ func open(name:String,from:="",at=null):
 		base.add_child(w)
 	if not m.safe and float(m.dark)<.05 or name=="village":
 		top.add_child(sheet_of(size,CLOUD,{"area":size}))
+	shadows=GroundShadows.new()
+	base.add_child(shadows)
 	prints=Footprints.new()
 	base.add_child(prints)
 	var mats={}
@@ -201,7 +204,7 @@ func open(name:String,from:="",at=null):
 		var portal=nearest(Vector2(760,720))
 		glow_at(portal,210,Color("#8ffff3"),.85)
 		spots.append({"p":portal,"r":132,"kind":"return","text":"בחזרה לכפר השקד"})
-	cam.zoom=Vector2.ONE*(.9 if m.biome=="room" else .95)
+	fit_camera()
 	dress()
 	place(from,at)
 	for s in spots:if s.kind=="door" and s.to==from and from!="":s.way.swing(here())
@@ -228,6 +231,9 @@ func add_prop(p:Array,mats:Dictionary)->Sprite2D:
 	else:
 		s.offset=Vector2(0,-h*.465)
 		stage.add_child(s)
+		if h*s.scale.y>106 and (k.has("sway") or k.has("door")):
+			var wide=s.texture.get_width()*s.scale.x
+			shadows.add(s.position,wide,h*s.scale.y,k.has("door"))
 		if h*s.scale.y>150:tall.append([s,Rect2(s.position+Vector2(-s.texture.get_width()*.36*s.scale.x,-h*.86*s.scale.y),Vector2(s.texture.get_width()*.72,h*.78)*s.scale)])
 	if k.has("sway"):
 		if not mats.has(p[0]):mats[p[0]]=K.shader("shader_type canvas_item;uniform float sway=0.012;void vertex(){float k=(1.0-UV.y);VERTEX.x+=k*k*sway*300.0*(sin(TIME*1.1+MODEL_MATRIX[3].x*0.01)+0.4*sin(TIME*2.9+MODEL_MATRIX[3].y*0.02));}",{"sway":k.sway})
@@ -392,6 +398,7 @@ func dress():
 		var who=int(g.S.lead)
 		var d=Doll.new()
 		d.scale=Vector2.ONE*HERO
+		d.unarmed=id=="bedroom" and int(g.S.seals)==0
 		d.dress(who,g.looks(who),int(g.S.party[who].eq[5][1]))
 		d.position=trail[i*18] if trail.size()>i*18 else Vector2.ZERO
 		stage.add_child(d)
@@ -687,7 +694,7 @@ func creatures(dt):
 			st="stroll"
 			w=2.4
 		elif st=="stroll":
-			go(f,f.get_meta("to"),62*dt)
+			stroll(f,f.get_meta("to"),62,dt)
 			f.look(f.get_meta("to")-f.position)
 			if w<=0 or f.position.distance_to(f.get_meta("to"))<6:
 				st="rest"
@@ -695,6 +702,12 @@ func creatures(dt):
 				f.walking=false
 		f.set_meta("state",st)
 		f.set_meta("wait",w)
+# Ease into a stroll and brake before the destination. Chases retain their
+# original speed and timing, so an approaching enemy is still a threat.
+func stroll(actor,target:Vector2,pace:float,dt:float):
+	var starting=.32+.68*smoothstep(0,1,actor.motion)
+	var arriving=.32+.68*smoothstep(5,28,actor.position.distance_to(target))
+	go(actor,target,pace*dt*minf(starting,arriving))
 func go(f,to:Vector2,by:float):
 	var v=(to-f.position).limit_length(by)
 	f.walking=v.length()>.1
@@ -713,7 +726,7 @@ func villagers(dt):
 			var w=a.get_meta("wait",randf()*3.0)-dt
 			var to=a.get_meta("to",a.position)
 			if a.position.distance_to(to)>5:
-				go(a,to,58*dt)
+				stroll(a,to,58,dt)
 				a.look(to-a.position)
 				if not a.walking:a.set_meta("to",a.position)
 			else:
@@ -744,12 +757,15 @@ func fade(dt):
 	for t in tall:
 		var hide=t[1].has_point(p+Vector2(0,-30)) and p.y<t[0].position.y-4
 		t[0].modulate.a=move_toward(t[0].modulate.a,.36 if hide else 1.0,dt*3.5)
+func fit_camera():
+	var fill=maxf(g.view_size.x/m.w,g.view_size.y/m.h)
+	cam.zoom=Vector2.ONE*maxf(fill,.9 if m.biome=="room" else .95)
 func view(dt):
 	var look=velocity*.19 if not g.locked() else Vector2.ZERO
 	ahead=ahead.lerp(look,1.0-exp(-dt*5.0))
 	var to=here()+Vector2(0,-46)+ahead
 	if focus!=null:to=focus
-	var half=Vector2(720,405)/cam.zoom
+	var half=g.view_size*.5/cam.zoom
 	var a=Vector2(minf(half.x,m.w*.5),minf(half.y,m.h*.5))
 	var b=Vector2(maxf(m.w-half.x,m.w*.5),maxf(m.h-half.y,m.h*.5))
 	to=to.clamp(a,b)
@@ -1089,3 +1105,18 @@ class Doorway extends Node2D:
 			draw_colored_polygon(o,Color(.25,.1,.12,al*.85))
 			var n=PackedVector2Array([c+Vector2(-11,-8)*k,c+Vector2(0,3)*k,c+Vector2(11,-8)*k,c+Vector2(11,-4)*k,c+Vector2(0,8)*k,c+Vector2(-11,-4)*k])
 			draw_colored_polygon(n,Color(1,.88,.45,al))
+
+# One static draw list under the whole depth-sorted cast. No extra
+# screen copies, physics bodies or per-prop lights on mobile.
+class GroundShadows extends Node2D:
+	var shapes=[]
+	func add(origin:Vector2,width:float,height:float,house:bool):
+		var radius=Vector2(width*.64,height*.14)
+		if not house:radius.x*=.82
+		shapes.append([Rect2(origin-radius+Vector2(height*.12,2),radius*2),.49 if house else .34])
+		var contact=Vector2(width*(.46 if house else .23),height*.064)
+		shapes.append([Rect2(origin-contact,contact*2),.57])
+		queue_redraw()
+	func _draw():
+		var shade=preload("res://art/ui/fx_glow.png")
+		for item in shapes:draw_texture_rect(shade,item[0],false,Color(.09,.045,.18,item[1]))

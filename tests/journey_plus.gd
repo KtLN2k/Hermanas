@@ -25,7 +25,7 @@ func press(k:int):
 func touch(i:int,p:Vector2,down:bool):
 	var event=InputEventScreenTouch.new()
 	event.index=i
-	event.position=p
+	event.position=g.glass*p
 	event.pressed=down
 	g._input(event)
 func release():
@@ -74,23 +74,23 @@ func run():
 	await frames(8)
 	check(g.scr.name=="controls","field controls")
 	press(KEY_ESCAPE)
-	touch(3,Vector2(170,620),true)
-	g.drive_stick(Vector2(177,624))
+	touch(3,Vector2(170,620)+g.left_pad,true)
+	g.drive_stick(Vector2(177,624)+g.left_pad)
 	check(g.stick==Vector2.ZERO,"dead zone")
-	g.drive_stick(Vector2(210,620))
+	g.drive_stick(Vector2(210,620)+g.left_pad)
 	check(w.desired(g.stick).length()<150,"slow walk")
-	g.drive_stick(Vector2(282,620))
+	g.drive_stick(Vector2(282,620)+g.left_pad)
 	await frames(6)
 	check(w.run>150 and g.stick_id==3,"analog run")
-	touch(4,Vector2(1270,721),true)
-	touch(4,Vector2(1270,721),false)
+	touch(4,Vector2(1270,721)+g.extra,true)
+	touch(4,Vector2(1270,721)+g.extra,false)
 	check(w.leap>=0 and g.stick_id==3,"second finger jumps")
-	touch(3,Vector2(170,620),false)
+	touch(3,Vector2(170,620)+g.left_pad,false)
 	check(g.stick_id==-1 and g.stick.is_zero_approx(),"stick releases")
 	await frames(43)
 	check(w.leap<0 and w.air==0,"land")
-	touch(1,Vector2(152,623),true)
-	touch(2,Vector2(447,741),true)
+	touch(1,Vector2(152,623)+g.left_pad,true)
+	touch(2,Vector2(447,741+g.extra.y),true)
 	check(g.scr.name=="menu" and g.stick_id==-1,"menu clears stick")
 	g.scr.close()
 	g.touch_mode=false

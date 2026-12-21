@@ -1,5 +1,6 @@
 extends Node2D
 ## A fight, seen from the side. Sisters on the right, creatures on the left, everything moves with weight and comes back to its place.
+const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
@@ -74,12 +75,12 @@ func begin(s:Dictionary,pic:Texture2D):
 	bg=Sprite2D.new()
 	bg.texture=pic
 	bg.position=Vector2(720,405)
-	bg.scale=Vector2.ONE*.93
 	stage.add_child(bg)
+	if s.arena.begins_with("lair_"):bg.set_meta("lair",true)
+	Scenery.new().attach(bg,s.arena,g.conf.reduce)
 	dim=ColorRect.new()
 	dim.color=Color(.03,.02,.14,0)
-	dim.position=Vector2(-200,-200)
-	dim.size=Vector2(1900,1300)
+	fit_stage()
 	dim.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	stage.add_child(dim)
 	floor_=Node2D.new()
@@ -597,10 +598,11 @@ func power(u,n:int,v,me):
 	await wait(.2)
 	rest(u)
 func flash(a:float):
+	if g.conf.reduce:return
 	var r=ColorRect.new()
-	r.color=Color(1,.97,.86,a*.6)
-	r.size=Vector2(1900,1300)
-	r.position=Vector2(-200,-200)
+	r.color=Color(1,.92,.79,a*.33)
+	r.size=dim.size
+	r.position=dim.position
 	r.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	stage.add_child(r)
 	var w=r.create_tween()
@@ -764,7 +766,11 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 	if crit:
 		FX.play(sky,"act_7",mid(v),{"size":260,"fps":28*pace()})
 		shake=maxf(shake,9)
-	if not sim:recoil(v,d/v.max)
+	if not sim:
+		if not g.conf.reduce and d>=1:
+			var hue=Color(DB.EL_TINT.get(el,"#ffc584" if v.side==0 else "#ffe3a6"))
+			Scenery.contact(sky,mid(v),hue,crit or q==2,v.side==1,pace())
+		recoil(v,d/v.max)
 	if a.side==0:
 		for k in ["weak","slow","poison","mark","sleep"]:
 			if e.has(k) and v.hp>0 and (k!="sleep" or not v.boss or randf()<.35):
@@ -1143,9 +1149,14 @@ func _process(dt):
 	words=words.filter(func(w):return w.t<1.15)
 	stage.scale=Vector2.ONE*zoom
 	stage.position=Vector2(720,405)-eye*zoom+Vector2(sin(t*83),cos(t*67))*shake
-	var lim=Vector2(744,418.5)*zoom-Vector2(720,405)
+	var lim=((bg.texture.get_size()*bg.scale*zoom-g.screen.size)*.5).max(Vector2.ZERO)
 	var c=(Vector2(720,405)*zoom+stage.position)-Vector2(720,405)
 	stage.position+=c.clamp(-lim,lim)-c
+func fit_stage():
+	var fill=g.screen.size/bg.texture.get_size()
+	bg.scale=Vector2.ONE*maxf(.93,maxf(fill.x,fill.y)*1.035)
+	dim.size=bg.texture.get_size()*bg.scale+Vector2(100,100)
+	dim.position=Vector2(720,405)-dim.size*.5
 func glass(p:Vector2)->Vector2:return p*zoom+stage.position
 # ------------------------------------------------------------------ the glass over the fight
 func paint(u):
@@ -1315,7 +1326,7 @@ func commands(u,list:Array,pick):
 		u.say(b,Vector2(r.end.x-36,r.end.y-42),17,PALE,1,540)
 func spoils(u):
 	var e=1-pow(1-clampf(prize.t*3,0,1),3)
-	u.draw_rect(Rect2(0,0,1440,810),Color(.02,.02,.1,.5*e))
+	u.draw_rect(g.screen,Color(.02,.02,.1,.5*e))
 	var r=Rect2(60,130+30*(1-e),640,540)
 	u.window(r,"ניצחון!",e)
 	if e<.9:return

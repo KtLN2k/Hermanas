@@ -1,0 +1,34 @@
+import {mkdirSync,writeFileSync,copyFileSync,readFileSync} from 'node:fs'
+import {gzipSync} from 'node:zlib'
+import {createHash} from 'node:crypto'
+import {join} from 'node:path'
+const [input,out,option]=process.argv.slice(2)
+mkdirSync(out,{recursive:true})
+const copy=(source,name)=>copyFileSync(source,join(out,name))
+for(const name of ['index.js','index.audio.worklet.js','index.audio.position.worklet.js']) copy(join(input,name),name)
+for(const name of ['index.html','play.js']) copy(join('tools/play',name),name)
+copy('art/ui/scene_title.webp','cover.webp')
+copy('art/face0.webp','icon.webp')
+const config=JSON.parse(readFileSync(join(input,'index.html'),'utf8').match(/const GODOT_CONFIG = (\{.+\});/)[1])
+const assets={}
+let bytes=0
+for(const name of ['index.wasm','index.pck']){
+  const data=readFileSync(join(input,name.endsWith('pck')?'game.pck':name))
+  config.fileSizes[name]=data.length
+  const parts=assets[name]=[]
+  const step=6*1024*1024
+  for(let offset=0;offset<data.length;offset+=step){
+    const plain=data.subarray(offset,offset+step)
+    const zipped=gzipSync(plain,{level:4})
+    const gzip=zipped.length<plain.length*.985
+    const stored=gzip?zipped:plain
+    const src=createHash('sha256').update(stored).digest('hex').slice(0,24)+'.bin'
+    writeFileSync(join(out,src),stored)
+    parts.push({src,gzip,size:plain.length})
+    bytes+=stored.length
+  }
+}
+const info={assets,config,megabytes:Math.ceil(bytes/1000000),cloud:option==='--account'}
+writeFileSync(join(out,'files.js'),'window.gameBuild='+JSON.stringify(info)+';\n')
+writeFileSync(join(out,'game.webmanifest'),JSON.stringify({name:'Hermanas · מסע האחיות בעולם החלומות',short_name:'Hermanas',display:'standalone',orientation:'landscape',lang:'he',dir:'rtl',start_url:'./',background_color:'#060b1d',theme_color:'#08142b',icons:[{src:'icon.webp',type:'image/webp',sizes:'any'}]}))
+console.log('Web assets:',bytes,'bytes')
