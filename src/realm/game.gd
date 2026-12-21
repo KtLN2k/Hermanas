@@ -10,6 +10,11 @@ const Ui=preload("res://src/realm/ui.gd")
 const Screens=preload("res://src/realm/screens.gd")
 const Weather=preload("res://src/realm/weather.gd")
 const Cover=preload("res://src/realm/cover.gd")
+const Journey=preload("res://src/realm/journey_file.gd")
+const Transfer=preload("res://src/realm/transfer.gd")
+var transfer
+var checkpoint=0.0
+var save_failed=false
 var save_path="user://hermanas-v3.json"
 var S={}
 var conf={"music":.8,"sound":.9,"reduce":false,"ease":false,"hard":false,"full":false,"slot":0}
@@ -58,6 +63,7 @@ func fresh()->Dictionary:
 		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
 	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
 func _ready():
+	transfer=Transfer.new(self)
 	randomize()
 	S=fresh()
 	heal_all()
@@ -89,11 +95,14 @@ func _ready():
 	title()
 static func slot_path(i:int)->String:return "user://hermanas-v3.json" if i==0 else "user://hermanas-v3-%d.json"%i
 ## What a saved journey looks like from outside: where, how far, how long ago.
+func path_for(i:int)->String:
+	if save_path.begins_with("user://hermanas-v3"):return slot_path(i)
+	return save_path
 func slot_info(i:int)->Dictionary:
-	var p=slot_path(i) if save_path.begins_with("user://hermanas-v3") else save_path
-	if not FileAccess.file_exists(p):return {}
-	var d=JSON.parse_string(FileAccess.get_file_as_string(p))
-	if not d is Dictionary:return {}
+	var d=Journey.load_slot(path_for(i))
+	if d.is_empty():return {}
+	return describe(d)
+func describe(d:Dictionary)->Dictionary:
 	var lv=0
 	for h in d.get("party",[]):lv=maxi(lv,int(h.get("lv",1)))
 	var nm=str(d.get("map","village"))
@@ -122,7 +131,12 @@ func title():
 	veil=1
 	veil_to=0
 func locked()->bool:return busy or mode!="field" or talk.size()>0 or scr.name!="" or popup.size()>0
+func safe_checkpoint()->bool:
+	return mode=="field" and not busy and world!=null and not world.frozen and world.id==S.map and talk.is_empty() and popup.is_empty() and scr.name in ["","menu","transfer","slots"] and world.leap<0
 func _process(dt):
+	if safe_checkpoint():
+		checkpoint+=dt
+		if checkpoint>=45:store()
 	S.time=float(S.time)+(dt if mode=="field" and scr.name=="" else 0.0)
 	intro+=dt
 	veil=move_toward(veil,veil_to,dt*2.6)
@@ -150,6 +164,8 @@ func _notification(what):
 			get_tree().quit()
 		elif not talk.is_empty() or not popup.is_empty():key(KEY_ENTER)
 		else:key(KEY_ESCAPE)
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_CLOSE_REQUEST] and scr and safe_checkpoint():
+		store()
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
 		release_stick()
 		drag_id=-1
@@ -286,7 +302,12 @@ func start(resume:bool):
 	await get_tree().create_timer(.6).timeout
 	S=fresh()
 	heal_all()
-	if resume:restore()
+	if resume and not restore():
+		busy=false
+		veil_to=0
+		scr.load_slots()
+		toast("לא ניתן לקרוא את המסע. בחרו שמירה אחרת או ייבאו גיבוי.")
+		return
 	mode="field"
 	scr.close()
 	scr.page=0
@@ -882,22 +903,35 @@ func note_foe(k:int):
 		if int(S.quests[q])>=0 and DB.QUEST[q][3]=="foe" and DB.QUEST[q][4]==k:
 			S.quests[q]=mini(DB.QUEST[q][5],int(S.quests[q])+1)
 # ------------------------------------------------------------------ memory
-func store():
-	if mode=="title":return
-	if mode=="field" and world.id==S.map and not world.dolls.is_empty():
+func store(destination:="")->bool:
+	if mode!="field":return false
+	if world.id==S.map and not world.dolls.is_empty():
 		S.at=[world.here().x,world.here().y]
+	var before=S.saved
 	S.saved=Time.get_unix_time_from_system()
-	var f=FileAccess.open(save_path,FileAccess.WRITE)
-	if f:f.store_string(JSON.stringify(S))
-func restore():
-	var d=JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not d is Dictionary:return
+	checkpoint=0.0
+	if not Journey.write(save_path if destination=="" else destination,S):
+		S.saved=before
+		if not save_failed:toast("השמירה נכשלה. בדקו את המקום הפנוי במכשיר.")
+		save_failed=true
+		return false
+	save_failed=false
+	if OS.has_feature("web"):JavaScriptBridge.force_fs_sync()
+	return true
+func restore()->bool:
+	var d=Journey.read(save_path)
+	if d.is_empty():
+		d=Journey.read(save_path+".previous")
+		if d.is_empty():return false
+		toast("השמירה האחרונה נפגמה. המסע שוחזר מהגיבוי הקודם.")
 	for k in d:S[k]=d[k]
 	for k in ["coins","seals","lead","fights"]:S[k]=int(S[k])
 	for i in S.calm.keys():if S.calm[i]<S.time:S.calm.erase(i)
+	return true
 func load_conf():
 	var c=ConfigFile.new()
 	if c.load("user://hermanas-v3.cfg")==OK:for k in conf:conf[k]=c.get_value("a",k,conf[k])
+	conf.slot=clampi(int(conf.slot),0,2)
 	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(int(conf.slot))
 	if conf.full and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 func store_conf():
@@ -905,6 +939,7 @@ func store_conf():
 	var c=ConfigFile.new()
 	for k in conf:c.set_value("a",k,conf[k])
 	c.save("user://hermanas-v3.cfg")
+	if OS.has_feature("web"):JavaScriptBridge.force_fs_sync()
 ## birds in the meadows, the sea on the coast, wind on the peaks, crickets at night, fire, caves
 func air(biome:String):
 	var n={"meadow":"birds","jungle":"birds","beach":"sea","desert":"wind","snow":"wind","night":"night","ember":"fire","cave":"cave","temple":"cave","room":""}.get(biome,"cave" if biome.ends_with("lair") else "")

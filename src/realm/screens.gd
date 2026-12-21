@@ -38,6 +38,7 @@ func open(n:String,a:=""):
 	g.ui.clear_focus()
 	scroll_max=0
 	if n=="slots":load_slots()
+	if n=="transfer":g.transfer.reset()
 	if g.mode=="field":g.world.halt()
 	name=n
 	arg=a
@@ -102,6 +103,7 @@ func title(u):
 		if saved_slots.any(func(d):return not d.is_empty()):rows.append(["מסעות שמורים",func():open("slots","load"),"loot/c20.webp"])
 		rows.append(["איך משחקים",func():open("controls"),"loot/b21.webp"])
 		rows.append(["הגדרות",func():open("menu"),"res://art/ui/gear.png"])
+		rows.append(["ייבוא מסע",func():open("transfer"),"loot/b22.webp"])
 		var bw=minf(292,1320.0/rows.size()-16)
 		for i in rows.size():
 			var x=720+(rows.size()*.5-i-1)*(bw+16)+8
@@ -484,6 +486,7 @@ func paint(u):
 		"menu":menu(u)
 		"controls":controls(u)
 		"slots":slots(u)
+		"transfer":transfer(u)
 		"finale":finale(u)
 	if not name in ["ask","finale",""]:cross(u)
 func cross(u,p:=Vector2(1376,60)):
@@ -1186,13 +1189,14 @@ func menu(u):
 		actions.push_front(["להמשיך לשחק",func():close()])
 		actions.append(["שלוש האחיות",func():open("sisters")])
 		actions.append(["שמירת המסע",func():open("slots","save")])
+		actions.append(["גיבוי והעברה",func():open("transfer")])
 		actions.append(["שמירה וחזרה לפתיחה",func():
-			g.store()
+			if not g.store():return
 			close()
 			g.title()])
 	else:actions.append(["לתפריט הראשי",func():close()])
 	for i in actions.size():
-		u.button("action%d"%i,Rect2(304,182+i*84,330,66),actions[i][0],actions[i][1],{"size":23})
+		u.button("action%d"%i,Rect2(304,169+i*74,330,61),actions[i][0],actions[i][1],{"size":23})
 	u.say("צליל, תצוגה וקושי",Vector2(1110,165),25,GOLD,1)
 	var y=216
 	for q in [["מוזיקה","music"],["צלילים","sound"]]:
@@ -1228,7 +1232,7 @@ func controls(u):
 			["I  /  C  /  K","תיק, ציוד ועץ כוחות"],
 			["M  /  J","מפה ויומן המסע"],
 			["Esc  /  F1","תפריט ועזרה"]]],
-		["מגע בטלפון",[
+		["מגע בטלפון ובטאבלט",[
 			["שמאל","גררו את העיגול בכיוון הרצוי"],
 			["הליכה","גרירה קטנה להליכה וגדולה לריצה"],
 			["הקשה","געו בשביל או בדמות כדי להתקרב"],
@@ -1251,10 +1255,34 @@ func controls(u):
 	u.divider(Vector2(720,628),822)
 	u.say("בתפריטים בוחרים בחצים או עם Tab ומאשרים ברווח. בקרב אפשר לבחור גם עם 1 עד 6.",Vector2(855,681),20,SOFT,0,854)
 	u.button("ok",Rect2(168,650,202,64),"הבנתי",func():close(),{"size":24})
+func transfer(u):
+	var tr=g.transfer
+	var sending=g.mode=="field"
+	var c=720
+	u.window(Rect2(270,96,900,625),"גיבוי והעברה" if sending else "ייבוא מסע")
+	if sending:
+		u.say("מסע %d · %s"%[int(g.conf.slot)+1,tr.summary(g.S)],Vector2(c,181),23,GOLD,0,800)
+	else:
+		u.say("ממשיכים מהמכשיר הקודם",Vector2(c,181),28,GOLD)
+	var cloud=tr.available()
+	if cloud:
+		u.button("cloud",Rect2(460,225,520,74),"גיבוי בחשבון שלי" if sending else "טעינה מהחשבון שלי",func():
+			if sending:tr.send("upload")
+			else:tr.receive("cloud"),{"on":not tr.pending,"size":25})
+		u.say("גיבוי אחד בחשבון. ההעברה מתבצעת רק בלחיצה.",Vector2(c,336),21,SOFT)
+	var y=397 if cloud else 277
+	u.button("file",Rect2(460,y,520,74),"שמירת עותק בקובץ" if sending else "בחירת קובץ מהמכשיר",func():
+		if sending:tr.send("file")
+		else:tr.receive("file"),{"on":not tr.pending,"size":25})
+	u.say("העבירו את קובץ המסע ובחרו ״ייבוא מסע״ במסך הבית." if sending else "אחרי בחירת הגיבוי תוכלו לבדוק אותו ולבחור היכן לשמור.",Vector2(c,y+113),21,SOFT,0,800)
+	u.divider(Vector2(c,558),630)
+	var note="השמירה האוטומטית מקומית. גבו לפני מעבר למכשיר אחר."
+	if OS.has_feature("web") and not OS.is_userfs_persistent():note="הדפדפן אינו שומר לאורך זמן. מומלץ להוריד קובץ."
+	u.lines(tr.message if tr.message!="" else note,Vector2(c,612),21,740,PALE,0)
 ## Three places for three journeys. Choose one to start, to go on, or to keep the journey in.
 func slots(u):
 	var how=arg
-	u.window(Rect2(250,90,940,630),{"new":"מסע חדש: איפה לשמור?","load":"מסעות שמורים","save":"לשמור את המסע"}.get(how,""))
+	u.window(Rect2(250,90,940,630),{"new":"מסע חדש: איפה לשמור?","load":"מסעות שמורים","save":"לשמור את המסע","import":"איפה לשמור את הגיבוי?"}.get(how,""))
 	for i in 3:
 		var d=saved_slots[i]
 		var r=Rect2(300,170+i*170,840,150)
@@ -1273,11 +1301,12 @@ func slots(u):
 				var dt=Time.get_datetime_dict_from_unix_time(int(d.saved+Time.get_time_zone_from_system().bias*60))
 				ago="  ·  נשמר %02d/%02d %02d:%02d"%[dt.day,dt.month,dt.hour,dt.minute]
 			u.say("דרגה %d  ·  חותמות %d מתוך 9  ·  %d:%02d שעות משחק%s"%[d.lv,d.seals,h,mi,ago],Vector2(r.end.x-30,r.position.y+92),19,SOFT,1)
-		var label={"new":"להתחיל כאן","load":"להמשיך","save":"לשמור כאן"}[how]
+		var label={"new":"להתחיל כאן","load":"להמשיך","save":"לשמור כאן","import":"לייבא לכאן"}[how]
 		if how=="load" and d.is_empty():continue
 		u.button("slot%d"%i,Rect2(r.position.x+24,r.position.y+45,200,60),label,func():pick_slot(i,how,not d.is_empty()),{"size":22})
 func pick_slot(i:int,how:String,full:bool):
 	match how:
+		"import":g.transfer.pick(i)
 		"new":
 			if full:ask("להתחיל כאן מסע חדש? המסע שהיה שמור כאן יימחק.",[["להתחיל מחדש",func():
 				g.use_slot(i)
@@ -1293,8 +1322,8 @@ func pick_slot(i:int,how:String,full:bool):
 			g.start(true)
 		"save":
 			var keep=func():
+				if not g.store(g.path_for(i)):return
 				g.use_slot(i)
-				g.store()
 				g.sound("sfx_perfect")
 				close()
 				g.toast("המסע נשמר במקום %d."%(i+1),"loot/c20.webp")

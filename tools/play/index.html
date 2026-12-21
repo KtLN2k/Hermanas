@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#08142b">
+<title>Hermanas · מסע האחיות בעולם החלומות</title>
+<link rel="icon" href="icon.webp">
+<link rel="apple-touch-icon" href="icon.webp">
+<link rel="manifest" href="game.webmanifest">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#060b1d;color:#fff3d3;font:16px Arial,sans-serif;overscroll-behavior:none}
+[hidden]{display:none!important}
+canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;direction:ltr}
+main{position:fixed;inset:0;background:radial-gradient(ellipse at center,#18355a 0%,#030818 97%);display:grid;place-items:center;user-select:none}
+section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size;background:center/cover url(cover.webp);box-shadow:0 0 55px 8px #0008}
+section:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 26% 16% at 26% 76%,#071126ad,transparent)}
+#gate{position:absolute;left:5%;width:42%;top:74%;transform:translateY(-50%);text-align:center;text-shadow:0 2px 4px #000,0 1px 12px #000}
+button{color:#fff1cb;border:2px solid #ffe0a1;font:700 clamp(17px,2.1cqw,36px) Arial;min-height:44px;min-width:20cqw;padding:.92cqw 2.7cqw;border-radius:100px;cursor:pointer;background:linear-gradient(#233f68,#111c43);box-shadow:inset 0 0 0 3px #192340,inset 0 0 0 4px #f6ca7980,0 3px 0 #7d5127,0 5px 20px #08091ba8;text-shadow:0 1px 3px #000;transition:filter .18s}
+button:focus-visible,button:hover{filter:brightness(1.25);outline:2px solid #ffefbb;outline-offset:4px}
+button:active{transform:translateY(2px)}
+button:before,button:after{content:"✦";font-size:70%;margin:0 1cqw;color:#ffd789}
+p{font-weight:bold;font-size:clamp(13px,1.25cqw,22px);margin:1.2cqw 0 0;line-height:1.45}
+#track{margin:auto;width:68%;height:clamp(10px,1cqw,17px);background:#081832;border:1px solid #ffdfa0;border-radius:20px;padding:2px;box-shadow:0 0 14px #021025}
+#light{height:100%;width:0;background:linear-gradient(90deg,#db8a37,#fff6b6);box-shadow:0 0 10px #ffdd85;border-radius:20px;transition:width .2s}
+#rotate{position:absolute;top:calc(100% + 20px);width:100%;text-align:center;display:none}
+@media(orientation:portrait){#rotate{display:block}#gate{top:78%;left:2%;width:46%}p{font-size:13px}button{font-size:16px}}
+#picker{position:fixed;inset:0;display:grid;place-content:center;gap:22px;background:#08142bec}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" aria-label="מסע האחיות" oncontextmenu="event.preventDefault()"></canvas>
+<main id="splash">
+<section aria-label="Hermanas · מסע האחיות בעולם החלומות">
+<div id="gate">
+<button id="play" autofocus>כניסה למשחק</button>
+<div id="track" hidden><div id="light"></div></div>
+<p id="message" role="status" aria-live="polite"></p>
+</div>
+<p id="rotate">כדאי לסובב את הטאבלט לרוחב</p>
+</section>
+</main>
+<div id="picker" hidden><button id="choose">בחירת קובץ שמירה</button><button id="cancel">ביטול</button></div>
+<noscript>יש להפעיל JavaScript בדפדפן כדי לשחק</noscript>
+<script src="index.js"></script>
+<script src="files.js"></script>
+<script src="play.js"></script>
+</body>
+</html>
