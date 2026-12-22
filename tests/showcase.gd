@@ -116,6 +116,7 @@ func run():
 	g.scr.open("shop","smith")
 	await frames(12)
 	mark("smith")
+	g.scr.who=0
 	var item=g.scr.wares()[0]
 	var money=g.S.coins
 	await frames(36)
@@ -127,6 +128,7 @@ func run():
 	check(g.looks(0)[5]==item.set,"wear purchased staff")
 	g.scr.open("shop","smith")
 	g.scr.go(2)
+	g.scr.who=0
 	await frames(10)
 	mark("forge")
 	var attack=g.stats(0).atk

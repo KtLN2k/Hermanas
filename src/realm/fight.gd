@@ -4,15 +4,19 @@ const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
+const Trail=preload("res://src/realm/trail.gd")
 const Actor=preload("res://src/realm/actor.gd")
 const FX=preload("res://src/realm/fx.gd")
 const GOLD=Color("#f3cf7e")
 const PALE=Color("#f7efd9")
 const SOFT=Color("#b9c3e2")
 const W=6
-const HOME=[Vector2(1128,458),Vector2(985,548),Vector2(1136,648)]
+## Where one, two, three or four of them stand.
+const HOME=[[],[Vector2(1060,570)],[Vector2(1128,480),Vector2(1010,620)],[Vector2(1128,458),Vector2(985,548),Vector2(1136,648)],[Vector2(990,438),Vector2(1240,474),Vector2(862,560),Vector2(1056,668)]]
+const PLAIN=["light","rose","light","wind","fire","ice","rose"]   # the element of a simple blow
 const DEN=[[],[Vector2(440,560)],[Vector2(560,478),Vector2(380,622)],[Vector2(606,446),Vector2(330,510),Vector2(512,636)],[Vector2(630,440),Vector2(356,446),Vector2(556,634),Vector2(270,640)]]
-const CMD=[["hit","תקיפה"],["skill","כוחות"],["item","תיק"],["guard","הגנה"],["bond","קשר אחיות"],["flee","נסיגה"]]
+const CMD=[["hit","תקיפה"],["skill","כוחות"],["item","תיק"],["guard","הגנה"],["bond","קשר הלב"],["flee","נסיגה"]]
+var call_card=false
 signal chosen(act)
 signal never                # what a closed fight waits for, so none of its steps can touch what is gone
 var g
@@ -47,6 +51,10 @@ var sim=false
 var turn_count=0
 var difficulty=1
 var charge={}
+var bird=Vector2(1300,470)          # Dudido watches from here, and now and then he helps
+var bird_high=250.0
+var bird_far=true
+var helped=0
 
 func clear():
 	token+=1
@@ -63,6 +71,10 @@ func begin(s:Dictionary,pic:Texture2D):
 	spec=s
 	difficulty=g.difficulty()
 	charge.clear()
+	bird=Vector2(1310,470)
+	bird_high=250.0
+	bird_far=true
+	helped=0
 	var me=token
 	zoom=1.0
 	eye=Vector2(720,405)
@@ -90,20 +102,26 @@ func begin(s:Dictionary,pic:Texture2D):
 	stage.add_child(cast)
 	sky=Node2D.new()
 	stage.add_child(sky)
-	for i in 3:
+	var crew=g.team()
+	var places=HOME[crew.size()]
+	for at in crew.size():
+		var i=crew[at]
+		var spot=places[at]
 		var st=g.stats(i)
 		var d=Doll.new()
 		d.fighting=true
 		d.lively=false
 		d.dress(i,g.looks(i),int(g.S.party[i].eq[5][1]))
 		d.snap_facing(W)
-		d.scale=Vector2.ONE*(1.42+(HOME[i].y-560)*.0007)
-		d.position=HOME[i]+Vector2(560,0)
+		d.scale=Vector2.ONE*((1.74 if crew.size()<4 else 1.58)+(spot.y-560)*.0008)
+		d.position=spot+Vector2(560,0)
 		cast.add_child(d)
 		var h=g.S.party[i]
-		units.append({"side":0,"who":i,"name":DB.SIS[i],"node":d,"home":HOME[i],"hp":float(h.hp),"max":float(st.hp),"mp":float(h.mp),"mmax":float(st.mp),"atk":st.atk,"def":st.def,"spd":st.spd,"crit":st.crit,"stats":st,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"tall":226.0})
+		units.append({"side":0,"who":i,"style":DB.STYLE[i],"at":at,"name":DB.SIS[i],"node":d,"home":spot,"hp":float(h.hp),"max":float(st.hp),"mp":float(h.mp),"mmax":float(st.mp),"atk":st.atk,"def":st.def,"spd":st.spd,"crit":st.crit,"stats":st,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"tall":[250.0,240.0,212.0][DB.STYLE[i]]})
 	var boss=spec.has("boss")
 	var scale_foe=DB.pressure(spec.tier,boss,difficulty)
+	var crowd=DB.CROWD[crew.size()]
+	scale_foe*=Vector2(crowd[0],crowd[1])
 	for i in spec.foes.size():
 		var id=spec.foes[i]
 		var row=DB.BOSS[id] if boss else DB.FOE[id]
@@ -115,8 +133,21 @@ func begin(s:Dictionary,pic:Texture2D):
 		a.position=den-Vector2(600,0)
 		a.face=1
 		cast.add_child(a)
-		var hp=s2.hp*scale_foe.x*(8.0-.36*spec.tier if boss else randf_range(.92,1.08)*(1.22 if row[-1]=="stomp" else 1.0))
-		units.append({"side":1,"id":id,"boss":boss,"name":row[0],"node":a,"home":den,"hp":hp,"max":hp,"mp":0.0,"mmax":1.0,"atk":s2.atk*scale_foe.y*(1.2 if boss else 1.0),"def":s2.def*(1.25 if boss else 1.0),"spd":s2.spd*(1.55 if boss else randf_range(.9,1.12)),"crit":.05,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"weak":row[1],"tough":row[2],"known":int(g.S.kind.get(str(id),0))>0,"trick":row[5],"turns":0,"tall":370.0 if boss else 190.0})
+		var hp=s2.hp*scale_foe.x*(8.0-.36*spec.tier if boss else randf_range(.92,1.08)*(1.22 if row[7]=="stomp" else 1.0))
+		var leader=spec.has("elite") and i==0      # the head of a region's packs
+		if leader:
+			hp=s2.hp*scale_foe.x*2.9
+			a.scale_to*=1.32
+		units.append({"side":1,"id":id,"boss":boss,"name":row[0],"node":a,"home":den,"hp":hp,"max":hp,"mp":0.0,"mmax":1.0,"atk":s2.atk*scale_foe.y*(1.2 if boss else 1.0),"def":s2.def*(1.25 if boss else 1.0),"spd":s2.spd*(1.55 if boss else randf_range(.9,1.12)),"crit":.05,"st":{},"shield":0.0,"next":0.0,"ghost":1.0,"weak":row[1],"tough":row[2],"known":int(g.S.kind.get(str(id),0))>0,"trick":row[5],"turns":0,"tall":370.0 if boss else 250.0 if leader else 190.0})
+		if leader:
+			units[-1].name=spec.leader if spec.has("leader") else Trail.BOOK[spec.elite].elite.name
+			units[-1].atk*=1.12
+	for u in units:                            # heart stones that open a battle
+		if u.side!=0 or u.hp<=0:continue
+		match u.stats.gem.get("open",""):
+			"shield":for x in units:if x.side==0:x.shield=maxf(x.shield,x.max*.16)
+			"regen":for x in units:if x.side==0:x.st["regen"]=4
+			"slow":for x in units:if x.side==1:x.st["slow"]=2 if x.boss else 3
 	for u in units:
 		u.next=randf_range(.2,1.0)*100.0/u.spd
 		if u.side==0 and spec.first==1:u.next*=.1
@@ -128,7 +159,7 @@ func enter(me):
 		if u.side==0:
 			n.play(Doll.RUN,true,14)
 			var w=n.create_tween()
-			w.tween_interval(.15*u.who/pace())
+			w.tween_interval(.15*u.at/pace())
 			w.tween_property(n,"position",u.home,.75/pace()).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
 			w.tween_callback(func():n.play(Doll.IDLE))
 		else:
@@ -136,7 +167,7 @@ func enter(me):
 			var w=n.create_tween()
 			w.tween_property(n,"position",u.home,.85/pace()).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 			w.tween_callback(func():n.walking=false)
-	if spec.first!=0:shout("תפסתן אותם ראשונות!" if spec.first==1 else "הפתיעו אתכן!","")
+	if spec.first!=0:shout(g.crew("תפסת אותם ראשונה!","תפסתן אותם ראשונות!","תפסתם אותם ראשונים!") if spec.first==1 else g.crew("הפתיעו אותך!","הפתיעו אתכן!","הפתיעו אתכם!"),"")
 	elif spec.has("boss"):shout(DB.BOSS[spec.boss][0],"")
 	await wait(1.35)
 	if me==token:loop(me)
@@ -194,6 +225,8 @@ func loop(me):
 				if me!=token:return
 				menu=""
 				await do(u,a,me)
+				if me!=token:return
+				if over=="":await feather(me)
 			else:await foe_turn(u,me)
 			if me!=token:return
 		u.next+=100.0/eff(u,"spd")
@@ -205,6 +238,56 @@ func loop(me):
 		keep()
 		if over!="":return
 		await wait(.16)
+## Dudido counts turns. Every few of them he has had enough, and does something about it.
+## His own stories (S.flags.dudu, 0-3) make him braver.
+func feather(me):
+	helped+=1
+	var level=int(g.S.flags.get("dudu",0))
+	if helped<8-level or alive(1).is_empty() or alive(0).is_empty():return
+	helped=0
+	var from=bird
+	var pals=alive(0)
+	pals.sort_custom(func(a,b):return a.hp/a.max<b.hp/b.max)
+	var weak=pals[0]
+	var help=level>=1 and weak.hp<weak.max*.6
+	var to=weak.node.position if help else alive(1)[0].node.position
+	bird_far=not help
+	fly(to+Vector2(30,0),weak.tall if help else 130.0,.45)
+	await wait(.45)
+	if me!=token:return
+	g.sound("sfx_jump",-8)
+	if help:
+		shout("דודידו מביא תותים!","")
+		heal(weak,weak.max*(.14+.04*level))
+		if level>=2:
+			weak.mp=minf(weak.mmax,weak.mp+weak.mmax*.2)
+			for k in ["poison","burn","weak","sleep","stun","slow"]:weak.st.erase(k)
+	elif level>=3 and randf()<.5:
+		shout("דודידו צורח!","")
+		shake=8
+		for x in alive(1):
+			x.st["weak"]=2
+			number(x,DB.TRICK_NAME.weak,Color(DB.TRICK_TINT.weak),24)
+	else:
+		var x=alive(1)[0]
+		shout("דודידו מנקר!","")
+		var best=0.0
+		for h in alive(0):best=maxf(best,eff(h,"atk"))
+		strike({"side":0,"who":alive(0)[0].who,"node":alive(0)[0].node,"atk":best*(.55+.15*level),"st":{},"crit":.1},x,1.0,"wind",1)
+		if x.hp>0:x.next+=20.0/eff(x,"spd")*(.5 if x.boss else 1.0)
+	await wait(.45)
+	if me!=token:return
+	bird_far=help
+	fly(from,250.0,.5)
+	await wait(.25)
+	bird_far=true
+func fly(to:Vector2,high:float,s:float):
+	var w=create_tween().set_parallel()
+	w.tween_property(self,"bird",to,s/pace()).set_trans(Tween.TRANS_SINE)
+	w.tween_property(self,"bird_high",high,s/pace()).set_trans(Tween.TRANS_SINE)
+func by_who(who:int):
+	for u in units:if u.side==0 and u.who==who:return u
+	return null
 func keep():
 	for u in units:
 		if u.side==0:
@@ -226,7 +309,7 @@ func dawn(u,me)->bool:
 		if u.stats.hpregen>0 and u.hp<u.max:heal(u,u.max*u.stats.hpregen)
 	for k in ["sleep","stun"]:
 		if u.st.has(k):
-			number(u,"ישנה…" if k=="sleep" and u.side==0 else "ישן…" if k=="sleep" else "בהלם",Color(DB.TRICK_TINT[k]),26)
+			number(u,DB.word(u.who,"ישנה…","ישן…") if k=="sleep" and u.side==0 else "ישן…" if k=="sleep" else "בהלם",Color(DB.TRICK_TINT[k]),26)
 			FX.play(sky,"act_8",u.node.position+Vector2(0,-u.tall),{"size":130,"fps":22*pace()})
 			await wait(.8)
 			return true
@@ -268,7 +351,7 @@ func do(u,a:Dictionary,me):
 			u.mp=minf(u.mmax,u.mp+u.mmax*.1)
 			FX.play(sky,"aid_3",u.node.position+Vector2(0,-100),{"size":270,"fps":24*pace()})
 			g.sound("sfx_guard",-6)
-			number(u,"מוכנה להגן",Color("#9fc4e8"),24)
+			number(u,DB.word(u.who,"מוכנה להגן","מוכן להגן"),Color("#9fc4e8"),24)
 			rest(u)
 			await wait(.6)
 		"bond":await together(u,me)
@@ -296,7 +379,7 @@ func rest(u):
 	d.moving=false
 	d.dir=W
 	if u.hp<=0:return
-	d.home_clip="guard%d"%u.who if u.st.has("guard") else "tired" if u.hp<u.max*.3 else ""
+	d.home_clip="guard%d"%u.style if u.st.has("guard") else "tired" if u.hp<u.max*.3 else ""
 	if d.home_clip!="":d.act(d.home_clip,1,true)
 	else:d.play(Doll.IDLE)
 ## Runs up, and plants her feet beside the target.
@@ -318,10 +401,10 @@ func run_to(u,p:Vector2):
 func hop_back(u):
 	var d=u.node
 	d.dir=W
-	d.act(["back0","back1","back2"][u.who],1,true)
+	d.act(["back0","back1","back2"][u.style],1,true)
 	d.moving=true
 	d.t=0
-	var s=.48 if u.who==1 else .44
+	var s=.48 if u.style==1 else .44
 	var from=d.position
 	if sim:
 		d.position=u.home
@@ -367,9 +450,29 @@ func tap():
 		ring.hit=2 if left<.13*k else 1 if left<.3*k else 0
 		if ring.hit==0:g.sound("sfx_open",-14)
 	elif menu in ["skill","item"]:back()
+## What the weapon stone adds to a simple blow.
+func stone(u)->Dictionary:
+	var s=u.stats.gem
+	var e={}
+	if s.has("trick") and (s.has("sure") or randf()<.35):e[s.trick]=3
+	if s.has("pierce"):e["pierce"]=1
+	return e
+## What happens after the blow has landed.
+func after_blow(u,v,dealt:float):
+	var s=u.stats.gem
+	if s.has("leech") and dealt>0 and u.hp>0:heal(u,minf(dealt*s.leech,u.max*.12))
+	if s.has("splash"):
+		for x in alive(1):
+			if is_same(x,v):continue
+			spark("s%d_0_2"%u.who,x,130)
+			strike(u,x,1.12*s.splash,s.el,0)
+	if s.has("again") and randf()<s.again:
+		u.next-=62.0/eff(u,"spd")
+		number(u,"שוב!",Color("#ff9fd0"),28)
 func plain(u,v,me):
 	var d=u.node
-	if u.who==1:
+	var el=u.stats.gem.get("el",PLAIN[u.who])
+	if u.style==1:
 		await run_to(u,v.node.position+Vector2(128 if not v.get("boss",false) else 190,5))
 		if me!=token:return
 		d.act("slash",pace()*.66)
@@ -378,26 +481,27 @@ func plain(u,v,me):
 		d.speed=pace()
 		g.sound("sfx_slash")
 		push(d,-34,-.1)
-		spark("s1_0_2",v,190)
-		strike(u,v,.62,"rose",q)
+		spark("s%d_0_2"%u.who,v,190)
+		var dealt=strike(u,v,.62,el,q,stone(u))
 		await wait(.13)
 		g.sound("sfx_slash",-3)
-		strike(u,v,.62,"rose",q,{"soft":true})
+		dealt+=strike(u,v,.62,el,q,{"soft":true})
+		after_blow(u,v,dealt)
 		await wait(.24)
 		await chain(u,v,q,me)
 		await hop_back(u)
 	else:
-		d.act("zap" if u.who==0 else "shoot",pace()*(.81 if u.who==0 else 1.4))
-		if u.who==0:FX.play(sky,"s0_0_0",d.position+Vector2(-40,-110),{"size":150,"fps":20*pace()})
+		d.act("zap" if u.style==0 else "shoot",pace()*(.81 if u.style==0 else 1.4))
+		if u.style==0:FX.play(sky,"s%d_0_0"%u.who,d.position+Vector2(-40,-110),{"size":150,"fps":20*pace()})
 		var q=await beat(mid(v),.42,true)
 		if me!=token:return
 		d.speed=pace()
-		g.sound("sfx_magic" if u.who==0 else "sfx_arrow")
-		push(d,-16 if u.who==0 else 14,-.06 if u.who==0 else .05)
-		await shoot("s%d_0_1"%u.who,hand(u),mid(v),150 if u.who==0 else 170)
+		g.sound("sfx_magic" if u.style==0 else "sfx_arrow")
+		push(d,-16 if u.style==0 else 14,-.06 if u.style==0 else .05)
+		await shoot("s%d_0_1"%u.who,hand(u),mid(v),150 if u.style==0 else 170)
 		if me!=token:return
 		spark("s%d_0_2"%u.who,v,200)
-		strike(u,v,1.12,"light",q)
+		after_blow(u,v,strike(u,v,1.12,el,q,stone(u)))
 		await wait(.22)
 		await chain(u,v,q,me)
 		rest(u)
@@ -408,18 +512,20 @@ func chain(u,v,q:int,me):
 	var good=last_perfect and q==2
 	last_perfect=q==2
 	if not good or pair<0 or pair==u.who or v.hp<=0:return
-	var k=8+[0,2,1][(pair+u.who)-1] if pair+u.who<3 else 9
-	if pair+u.who==1:k=8
-	elif pair+u.who==3:k=9
-	else:k=10
-	shout(["כוכב וּורד","ורד וחץ","ירח ועלה"][k-8],"")
+	var mate=by_who(pair)
+	if mate==null or mate.hp<=0:return
+	var k=8
+	if pair<3 and u.who<3:
+		k=[8,8,10,9][pair+u.who]
+		shout(["כוכב וּורד","ורד וחץ","ירח ועלה"][k-8].replace("וּו","וו"),"")
+	else:shout("%s ו%s ביחד!"%[u.name,mate.name],"")
 	FX.play(sky,"aid_%d"%k,mid(v),{"size":330,"fps":22*pace()})
-	units[pair].node.act(["cast","slash","shoot"][pair],pace()*1.4)
+	mate.node.act(["cast","slash","shoot"][mate.style],pace()*1.4)
 	g.sound("sfx_magic")
 	await wait(.5)
 	if me!=token:return
-	if v.hp>0:strike(units[pair],v,.8,"light",1)
-	rest(units[pair])
+	if v.hp>0:strike(mate,v,.8,"light",1)
+	rest(mate)
 	await wait(.25)
 ## The whole body goes into the blow, then settles back.
 func push(d,dx:float,lean:float):
@@ -431,7 +537,7 @@ func push(d,dx:float,lean:float):
 	w.tween_property(d,"position:x",x,.18/pace()).set_trans(Tween.TRANS_SINE)
 	w.parallel().tween_property(d,"rotation",0.0,.18/pace())
 func mid(v)->Vector2:return v.node.position+Vector2(0,-v.tall*.5)
-func hand(u)->Vector2:return u.node.transform*u.node.tip(0,52.0 if u.who==0 else 4.0 if u.who==2 else 30.0)
+func hand(u)->Vector2:return u.node.transform*u.node.tip(0,52.0 if u.style==0 else 4.0 if u.style==2 else 30.0)
 func spark(file:String,v,size:float):FX.play(sky,file,mid(v)+Vector2(randf_range(-12,12),randf_range(-14,14)),{"size":size,"fps":24*pace(),"flip":true})
 func shoot(file:String,a:Vector2,b:Vector2,size:float,arc:=0.0):
 	var f=FX.play(sky,file,a,{"size":size,"loops":0,"fps":28,"flip":b.x<a.x})
@@ -458,13 +564,13 @@ func power(u,n:int,v,me):
 	var grand=q[7].begins_with("grand")
 	shade(.62 if grand else .34)
 	if grand:look(d.position.lerp(Vector2(720,405),.45)+Vector2(-40,-60),1.17)
-	d.act(["hold0","fade","aimup" if q[5]=="all" else "aim"][u.who],pace(),true)
+	d.act(["hold0","fade","aimup" if q[5]=="all" else "aim"][u.style],pace(),true)
 	FX.play(floor_,f+"0",d.position+Vector2(0,-96),{"size":330 if grand else 270,"fps":15*pace()})
 	g.sound("sfx_shadow" if q[8]=="shadow" else "sfx_magic",-3)
 	await wait(.85 if grand else .52)
 	if me!=token:return
 	if q[2]=="aid":
-		d.act("aid" if u.who==0 else "wish",pace()*1.3)
+		d.act("aid" if u.style==0 else "wish",pace()*1.3)
 		await grace(u,n,v,pw,me)
 		shade(0)
 		await wait(.3)
@@ -479,7 +585,7 @@ func power(u,n:int,v,me):
 	var r=0
 	match q[7]:
 		"dash":
-			if n==10 or n==1:                       # she crosses through the shadow
+			if u.who==1 and (n==10 or n==1):                       # she crosses through the shadow
 				FX.play(sky,f+"1",d.position+Vector2(0,-100),{"size":240,"fps":34*pace(),"flip":true})
 				d.create_tween().tween_property(d,"light:a",.0,.12/pace())
 				await wait(.16)
@@ -522,7 +628,7 @@ func power(u,n:int,v,me):
 		"shot":
 			r=await beat(mid(v) if q[5]=="one" else heart,.4,true)
 			if me!=token:return
-			d.act("looseup" if u.who==2 else "zap",pace())
+			d.act("looseup" if u.style==2 else "zap",pace())
 			if q[5]=="all":
 				g.sound("sfx_arrow")
 				for x in list:shoot(f+"1",hand(u),mid(x),190)
@@ -534,9 +640,9 @@ func power(u,n:int,v,me):
 				for i in hits:
 					var x=v
 					if e.has("scatter") and alive(1).size()>0:x=alive(1)[i%alive(1).size()]
-					g.sound("sfx_arrow" if u.who==2 else "sfx_magic")
-					if i>0:d.act("loose" if u.who==2 else "zap",pace()*1.5)
-					await shoot(f+"1",hand(u),mid(x),210 if hits==1 else 160,60 if n==9 else 0)
+					g.sound("sfx_arrow" if u.style==2 else "sfx_magic")
+					if i>0:d.act("loose" if u.style==2 else "zap",pace()*1.5)
+					await shoot(f+"1",hand(u),mid(x),210 if hits==1 else 160,60 if n==9 and u.who<3 else 0)
 					if me!=token:return
 					spark(f+"2",x,230)
 					if x.hp>0:strike(u,x,pw,q[8],r,e)
@@ -546,7 +652,7 @@ func power(u,n:int,v,me):
 		"beam":
 			r=await beat(mid(v),.42,true)
 			if me!=token:return
-			d.act("hold0" if u.who==0 else "aim",pace()*2,true)
+			d.act("hold0" if u.style==0 else "aim",pace()*2,true)
 			var a=hand(u)
 			var b=mid(v)
 			g.sound("sfx_beam")
@@ -555,13 +661,13 @@ func power(u,n:int,v,me):
 			shake=9
 			strike(u,v,pw,q[8],r,e)
 			spark(f+"2",v,280)
-			d.act("zap" if u.who==0 else "loose",pace())
+			d.act("zap" if u.style==0 else "loose",pace())
 			await wait(.4)
 			await chain(u,v,r,me)
 		"at":
 			r=await beat(mid(v),.4,true)
 			if me!=token:return
-			d.act(["cast","throw","loose"][u.who],pace()*1.6)
+			d.act(["cast","throw","loose"][u.style],pace()*1.6)
 			FX.play(sky,f+"1",mid(v),{"size":300,"fps":22*pace()})
 			await wait(.45)
 			strike(u,v,pw,q[8],r,e)
@@ -570,7 +676,7 @@ func power(u,n:int,v,me):
 		_:                                           # rain, burst, grand, grandshot
 			r=await beat(heart,.5,true)
 			if me!=token:return
-			d.act(["cast","leap","looseup"][u.who],pace()*1.5)
+			d.act(["cast","leap","looseup"][u.style],pace()*1.5)
 			if q[7]=="grandshot":
 				g.sound("sfx_arrow")
 				look(Vector2(720,405),1.0,.25)
@@ -590,6 +696,7 @@ func power(u,n:int,v,me):
 	if e.has("bless"):for h in alive(0):heal(h,h.max*e.bless*(1+u.stats.healing))
 	if e.has("might") and q[2]=="hit":for h in alive(0):h.st["might"]=e.might
 	if e.has("dodge"):u.st["dodge"]=e.dodge
+	if e.has("guard") and q[2]=="hit":u.st["guard"]=e.guard
 	if e.has("haste_self"):u.st["haste"]=e.haste_self
 	last_hero=u.who
 	last_perfect=r==2
@@ -632,7 +739,7 @@ func grace(u,n:int,v,pw:float,me):
 			x.mp=minf(x.mmax,x.mp+pw+x.mmax*.08)
 			number(x,"+%d מאנה"%int(pw),Color("#6fb8ff"),24)
 		if e.has("clean"):for k in ["poison","burn","weak","sleep","stun","slow"]:x.st.erase(k)
-		for k in ["might","haste","regen","guard","veil"]:
+		for k in ["might","haste","regen","guard","veil","taunt"]:
 			if e.has(k):
 				x.st[k]=e[k]+(1 if x==u else 0)
 				number(x,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),24)
@@ -651,6 +758,16 @@ func use(u,id:String,v,me):
 		g.sound("sfx_shadow")
 		for x in alive(1):x.next+=60.0/eff(x,"spd")*(.5 if x.boss else 1.0)
 		await wait(.7)
+	elif e.has("boom"):                        # a pouch lands among them all
+		shade(.35)
+		await shoot("s%d_0_1"%u.who,hand(u),Vector2(470,470),120,90.0)
+		if me!=token:return
+		g.sound("sfx_magic")
+		shake=0.0 if g.conf.reduce else 9.0
+		FX.play(sky,{"fire":"foe_3","ice":"foe_7","light":"aid_7","nature":"foe_2"}.get(e.boom,"aid_7"),Vector2(460,470),{"size":620,"fps":20*pace()})
+		for x in alive(1):strike(u,x,e.pw,e.boom,1,{e.trick:3})
+		await wait(.7)
+		shade(0)
 	else:
 		for x in (units.filter(func(k):return k.side==0) if e.has("party") else [v]):
 			if x.hp<=0:
@@ -669,7 +786,10 @@ func use(u,id:String,v,me):
 				x.mp=minf(x.mmax,x.mp+m)
 				number(x,"+%d"%int(m),Color("#6fb8ff"),28)
 			if e.has("clean"):for k in ["poison","burn","weak","sleep","stun","slow"]:x.st.erase(k)
-			if e.has("regen"):x.st["regen"]=e.regen
+			for k in ["regen","might","haste","guard"]:if e.has(k):x.st[k]=e[k]
+			if e.has("shield"):
+				x.shield=maxf(x.shield,x.max*e.shield)
+				FX.play(sky,"act_11",mid(x),{"size":240,"fps":20*pace()})
 		g.sound("sfx_heal")
 		await wait(.6)
 	rest(u)
@@ -682,13 +802,13 @@ func wake(x):
 ## All three at once.
 func together(_u,me):
 	g.S.bond=0.0
-	shout("שלוש אחיות, לב אחד","")
+	shout("שלוש אחיות, לב אחד" if g.team().size()==3 and g.team().all(func(i):return i<3) else "לב אחד גדול","")
 	shade(.75)
 	look(Vector2(860,440),1.14)
 	g.sound("sfx_start")
 	for h in alive(0):
 		h.node.moving=false
-		h.node.act(["hold0","fade","aimup"][h.who],pace(),true)
+		h.node.act(["hold0","fade","aimup"][h.style],pace(),true)
 		FX.play(floor_,"s%d_11_0"%h.who,h.node.position+Vector2(0,-96),{"size":290,"fps":14*pace()})
 	await wait(.8)
 	if me!=token:return
@@ -697,17 +817,17 @@ func together(_u,me):
 	if me!=token:return
 	look(Vector2(600,420),1.1)
 	for h in alive(0):
-		h.node.act(["grand0","leap","looseup"][h.who],pace()*1.4)
+		h.node.act(["grand0","leap","looseup"][h.style],pace()*1.4)
 	var c=Vector2(420,480)
-	FX.play(sky,"s0_11_1",c,{"size":760,"fps":15*pace()})
+	FX.play(sky,"s%d_11_1"%alive(0)[0].who,c,{"size":760,"fps":15*pace()})
 	g.sound("sfx_burst")
 	await wait(.5)
 	if me!=token:return
-	FX.play(sky,"s1_11_1",c,{"size":620,"fps":20*pace()})
+	FX.play(sky,"s%d_11_1"%alive(0)[-1].who,c,{"size":620,"fps":20*pace()})
 	flash(.9)
 	shake=22
 	for h in alive(0):
-		for x in alive(1):strike(h,x,1.5,["light","shadow","nature"][h.who],2,{"soft":true})
+		for x in alive(1):strike(h,x,1.5,DB.FINISH[h.who],2,{"soft":true})
 		await wait(.22)
 	for h in units:if h.side==0:
 		if h.hp<=0:
@@ -725,7 +845,7 @@ func resistance(who:int)->int:
 func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 	if v.hp<=0:return 0.0
 	if v.side==0 and randf()<v.stats.dodge+(.35 if v.st.has("dodge") else 0.0):
-		number(v,"התחמקה!",Color("#ff9fd0"),28)
+		number(v,DB.word(v.who,"התחמקה!","התחמק!"),Color("#ff9fd0"),28)
 		return 0.0
 	var def=eff(v,"def")*(0.25 if e.has("pierce") else 1.0)
 	var d=eff(a,"atk")*pw*randf_range(.94,1.07)*62.0/(62.0+def*(1.15 if v.side==1 else 1.0))
@@ -772,8 +892,8 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 			Scenery.contact(sky,mid(v),hue,crit or q==2,v.side==1,pace())
 		recoil(v,d/v.max)
 	if a.side==0:
-		for k in ["weak","slow","poison","mark","sleep"]:
-			if e.has(k) and v.hp>0 and (k!="sleep" or not v.boss or randf()<.35):
+		for k in ["weak","slow","poison","mark","sleep","burn","stun"]:
+			if e.has(k) and v.hp>0 and (not k in ["sleep","stun"] or not v.boss or randf()<.35):
 				v.st[k]=e[k]
 				number(v,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),24)
 		if e.has("delay"):v.next+=45.0/eff(v,"spd")*(.5 if v.boss else 1.0)
@@ -817,7 +937,7 @@ func fall(v):
 		else:v.node.vanish(.9)
 	else:
 		var d=v.node
-		number(v,"נחה רגע",SOFT,28)
+		number(v,DB.word(v.who,"נחה רגע","נח רגע"),SOFT,28)
 		d.moving=false
 		d.act("down",1,true)
 		d.create_tween().tween_property(d,"light",Color(.62,.64,.82),.4)
@@ -837,13 +957,64 @@ func foe_turn(u,me):
 	u.turns+=1
 	var herd=alive(0).filter(func(h):return not h.st.has("veil"))
 	if herd.is_empty():herd=alive(0)
-	var v=herd.pick_random()
+	var shield=herd.filter(func(h):return h.st.has("taunt"))
+	var v=shield[0] if not shield.is_empty() and randf()<.85 else herd.pick_random()
 	if u.boss:await boss_turn(u,v,me)
 	else:
 		var row=DB.FOE[u.id]
+		if row.size()>8 and u.turns%3==2 and await pack_help(u,row[8],herd,row,me):return
+		if me!=token:return
 		var trick=u.turns%3==0 and u.trick!=""
 		if trick:shout(row[4],"")
 		await foe_hit(u,[v],row[3],1.35 if trick else 1.0,u.trick if trick else "",row[7]!="fly" or not trick,me)
+## What the second family does for its pack. False when there is nothing useful to do this turn.
+func pack_help(u,role:String,herd:Array,row:Array,me)->bool:
+	var pack=alive(1)
+	match role:
+		"mend":
+			pack.sort_custom(func(a,b):return a.hp/a.max<b.hp/b.max)
+			var v=pack[0]
+			if v.hp>v.max*.7 or u.get("helped",0)>=2:return false
+			u["helped"]=u.get("helped",0)+1
+			shout("מרפא את החבורה","")
+			u.node.act("cast")
+			await wait(.5)
+			if me!=token:return true
+			var n=v.max*.2
+			v.hp=minf(v.max,v.hp+n)
+			number(v,"+%d"%int(n),Color("#9be57c"),30)
+			FX.play(sky,"aid_1",mid(v),{"size":230,"fps":20*pace()})
+			g.sound("sfx_heal",-6)
+			await wait(.5)
+			return true
+		"ward":
+			if u.get("helped",0)>=2 or pack.any(func(v):return v.shield>0):return false
+			u["helped"]=u.get("helped",0)+1
+			shout("מגן על החבורה","")
+			u.node.act("cast")
+			await wait(.5)
+			if me!=token:return true
+			for v in pack:
+				v.shield=u.atk*.55
+				number(v,"מגן %d"%int(v.shield),Color("#8fd0ff"),26)
+				FX.play(sky,"aid_2",mid(v),{"size":230,"fps":20*pace()})
+			g.sound("sfx_guard",-6)
+			await wait(.5)
+			return true
+		"twin":
+			if herd.size()<2:return false
+			herd.shuffle()
+			shout(row[4],"")
+			await foe_hit(u,herd.slice(0,2),row[3],.72,"",false,me)
+			return true
+		"rage":
+			if u.hp>u.max*.6 or u.st.has("might"):return false
+			u.st["might"]=3
+			shout("%s זועם!"%u.name,"")
+			number(u,DB.TRICK_NAME.might,Color(DB.TRICK_TINT.might),26)
+			u.node.act("attack")
+			await wait(.5)
+	return false
 ## A wind-up stays on screen through target and skill selection. Count decisions,
 ## not individual hits, so a pair of daggers cannot double a single timing input.
 func arm_charge(u):
@@ -999,7 +1170,7 @@ func win(me):
 	over="won"
 	keep()
 	var boss=spec.has("boss")
-	var base=DB.rewards(spec.tier,int(g.S.seals),boss,spec.foes.size())
+	var base=DB.rewards(spec.tier,int(g.S.seals),boss,spec.foes.size()+(2 if spec.has("elite") else 0))
 	var xp=base.xp
 	var gold=int(base.coins*(1+g.sum("coins"))*randf_range(.9,1.15))
 	var loot={}
@@ -1015,17 +1186,17 @@ func win(me):
 	var gear=[]
 	if not boss and randf()<.08+g.sum("luck")*.2:
 		var set_=DB.TIER[mini(9,int(spec.tier)+1)]
-		var i=randi()%3
+		var i=g.team().pick_random()
 		var slot=randi()%5
 		if not g.has_gear(i,set_,slot):gear.append([i,set_,slot])
 	g.S.coins+=gold
 	for k in loot:g.add(k,loot[k])
 	for q in gear:g.S.gear.append([q[0],q[1],q[2],0])
-	var ups=[]
-	for i in 3:
+	var ups={}
+	for i in g.joined():
 		var h=g.S.party[i]
 		if int(h.hp)<=0:h.hp=int(g.stats(i).hp*.25)
-		ups.append(g.gain(h,xp))
+		ups[i]=g.gain(h,xp)
 	if g.S.flags.get("bless",0)>0:g.S.flags["bless"]-=1
 	prize={"xp":xp,"gold":gold,"loot":loot,"gear":gear,"ups":ups,"t":0.0}
 	if sim:
@@ -1040,7 +1211,7 @@ func win(me):
 		if u.hp<=0:wake(u)
 		u.node.moving=false
 		u.node.dir=1
-		u.node.act("cheer%d"%u.who,1,true)
+		u.node.act("cheer%d"%u.style,1,true)
 		if ups[u.who]>0:FX.play(sky,"aid_5",u.node.position+Vector2(0,-110),{"size":330,"fps":17})
 	await wait(.9)
 	for u in units:if u.side==0 and is_instance_valid(u.node):u.node.play(Doll.IDLE)
@@ -1111,21 +1282,21 @@ func choose(x):
 				"one":aim_foe()
 				"ally":
 					menu="ally"
-					cursor=now.who
+					cursor=maxi(0,options().find(now))
 				_:
 					act["to"]=alive(1)[0]
 					chosen.emit(act)
 		"item":
 			act={"k":"item","id":x}
 			var e=DB.ITEM[x][4]
-			if e.has("party") or e.has("delay"):
+			if e.has("party") or e.has("delay") or e.has("boom"):
 				act["to"]=now
 				chosen.emit(act)
 			else:
 				menu="ally"
 				cursor=0
 				if options().is_empty():
-					number_at(Vector2(1030,360),"אף אחת לא צריכה את זה עכשיו",Color("#ffb08a"),24)
+					number_at(Vector2(1030,360),"אין צורך בזה עכשיו",Color("#ffb08a"),24)
 					menu="item"
 		"foe","ally":
 			act["to"]=x
@@ -1157,7 +1328,7 @@ func fit_stage():
 	bg.scale=Vector2.ONE*maxf(.93,maxf(fill.x,fill.y)*1.035)
 	dim.size=bg.texture.get_size()*bg.scale+Vector2(100,100)
 	dim.position=Vector2(720,405)-dim.size*.5
-func glass(p:Vector2)->Vector2:return p*zoom+stage.position
+func glass(p:Vector2)->Vector2:return g.paper.glass(p)
 # ------------------------------------------------------------------ the glass over the fight
 func paint(u):
 	if stage==null:return
@@ -1171,7 +1342,8 @@ func paint(u):
 		if not v.boss:
 			var l=maxf(w,u.width(v.name,17))+26
 			u.card(Rect2(p.x-l*.5,p.y-33,l,46),Color(.04,.05,.17,.74),Color("#6d6488"),1,14)
-		u.say(v.name,p+Vector2(0,-19),26 if v.boss else 17,PALE)
+		else:u.card(Rect2(p.x-w*.5-18,p.y-42,w+36,62),Color(.04,.05,.17,.95),Color("#d9b46c"),2,8)
+		u.say(v.name,p+Vector2(0,-23 if v.boss else -19),26 if v.boss else 17,PALE)
 		u.bar(Rect2(p.x-w*.5,p.y-5,w,16 if v.boss else 10),v.hp/v.max,Color("#f0566c"),"",v.ghost)
 		if v.known:
 			u.draw_circle(p+Vector2(-w*.5-16,0),10,Color("#0a1136"))
@@ -1209,20 +1381,30 @@ func paint(u):
 		var hit=ring.hit
 		u.draw_arc(p,40+(1-k)*120,0,TAU,56,Color(1,1,1,.95) if hit<0 else Color(GOLD,.9) if hit>0 else Color(1,.5,.5,.6),6,true)
 		if k>.6 and hit<0:u.draw_circle(p,34,Color(col,.35*(k-.6)/.4))
+		if int(g.S.fights)<4:u.strip(Rect2(p.x-150,p.y+74,300,38),Color("#fff3cf"))
 		if int(g.S.fights)<4:u.say("ללחוץ כשהטבעות נפגשות" if ring.good else "ללחוץ כדי לחסום",p+Vector2(0,92),22,PALE)
 	for w in words:
 		var k=w.t/1.15
 		var pop=1.0+.5*maxf(0,1-w.t*7)
-		u.say(w.s,glass(w.p)+Vector2(0,-64*(1-pow(1-k,2.2))),int(w.z*pop),Color(w.c,minf(1,(1-k)*3)))
+		var at=glass(w.p)+Vector2(0,-64*(1-pow(1-k,2.2)))
+		var a=minf(1,(1-k)*3)
+		var size=int(w.z*pop*.92)
+		if w.s.is_valid_int():u.sticker(at,size*.55+u.width(w.s,size)*.42,Color(1,.97,.87,a),w.t*.3)
+		else:u.sheet(Rect2(at-Vector2(u.width(w.s,size)*.5+13,size*.72),Vector2(u.width(w.s,size)+26,size*1.44)),Color(1,.98,.92,a),6,5)
+		u.say(w.s,at,size,Color(w.c if w.c.s>.1 else Color("#e0486a"),a))
 	order(u)
 	cards(u)
 	if call[1]>0:
 		var a=minf(1,call[1]*3)*minf(1,(1.7-call[1])*8)
+		if call[2].begins_with("skill/"):       # the card she plays, laid on the table
+			u.power_card(Vector2(720,lerpf(-60,176,a)),call[2],call[0],132,true,lerpf(-.3,-.05,a),11)
+			call_card=true
+		else:call_card=false
 		var w=u.width(call[0],32)+(170 if call[2]!="" else 120)
 		var r=Rect2(720-w*.5,92,w,70)
-		u.nine("pill",r,a)
-		if call[2]!="":u.pic(call[2],u.square(Vector2(r.end.x-58,r.get_center().y),56),Color(1,1,1,a))
-		u.say(call[0],r.get_center()-Vector2(26 if call[2]!="" else 0,0),32,Color(1,.93,.7,a))
+		if not call_card:u.nine("pill",r,a)
+		if call[2]!="" and not call_card:u.pic(call[2],u.square(Vector2(r.end.x-58,r.get_center().y),56),Color(1,1,1,a))
+		if not call_card:u.say(call[0],r.get_center()-Vector2(26 if call[2]!="" else 0,0),32,Color(1,.93,.7,a))
 	if menu!="" and now!=null:
 		commands(u,list,pick)
 		var block=resistance(now.who)
@@ -1233,7 +1415,7 @@ func paint(u):
 			u.say("כוח %s, סימון או חדירה עוקפים את השריון"%el,Vector2(300,328),17,PALE,0,470)
 	u.slot("auto",Rect2(22,20,58,58),"loot/b22.webp",Color("#ffd65c") if auto else Color("#6a7098"),func():
 		auto=not auto
-		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","האחיות יחליטו לבד. לחיצה נוספת מחזירה לך את השליטה."]})
+		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","החבורה תחליט לבד. לחיצה נוספת מחזירה לך את השליטה."]})
 	u.slot("fast",Rect2(88,20,58,58),"loot/c17.webp",Color("#ffd65c") if fast else Color("#6a7098"),func():fast=not fast,{"sel":fast,"tip":["קצב מהיר","הקרב רץ מהר יותר."]})
 	if over=="win":spoils(u)
 func tricks(u,v,at:Vector2,side:int):
@@ -1260,26 +1442,30 @@ func order(u):
 		var r=24.0 if i>0 else 27.0
 		if v.side==0:u.face(v.who,p,r-3,i==0)
 		else:
-			u.draw_circle(p,r,Color("#5a1f3c"))
-			var tex=v.node.tex
-			u.round_pic(tex,p,r-2,Rect2(.08,.06,.84,.84))
-			u.draw_arc(p,r-1,0,TAU,32,Color("#ff8f8f") if i>0 else Color("#ffe6a0"),3,true)
+			u.sheet(u.square(p,r*2-2),Color.WHITE,3,5)
+			u.draw_rect(u.square(p,r*2-9),Color("#f3d9de"))
+			u.draw_texture_rect(v.node.tex,u.square(p,r*2-7),false)
+			if i==0:u.draw_rect(u.square(p,r*2-2),Color("#f4b73f"),false,3)
 func cards(u):
-	for i in 3:
-		var v=units[i]
-		var r=Rect2(1420-(i+1)*262,706,252,92)
+	var crew=units.filter(func(x):return x.side==0)
+	var wide=252.0 if crew.size()<4 else 194.0
+	for at in crew.size():
+		var v=crew[at]
+		var i=v.who
+		var r=Rect2(1420-(at+1)*(wide+(10 if crew.size()<4 else 6)),706,wide,92)
 		var on=is_same(now,v)
 		u.card(r,Color(.05,.07,.22,.9),Color("#ffd65c") if on else Color("#7a6a52"),3 if on else 1,18,Color(1,.8,.4,.35) if on else Color(0,0,0,.4),12 if on else 5)
 		u.face(i,Vector2(r.end.x-44,r.get_center().y),34,on,v.hp<=0)
 		u.say(v.name,Vector2(r.end.x-88,r.position.y+18),18,GOLD if on else PALE,1)
-		u.say("דרגה %d"%int(g.S.party[i].lv),Vector2(r.position.x+14,r.position.y+18),14,SOFT,-1)
-		u.bar(Rect2(r.position.x+14,r.position.y+33,148,15),v.hp/v.max,Color("#f0566c"),"%d / %d"%[int(v.hp),int(v.max)],v.ghost)
-		u.bar(Rect2(r.position.x+14,r.position.y+56,148,12),v.mp/v.mmax,Color("#4d9cf0"),"%d / %d"%[int(v.mp),int(v.mmax)])
-		tricks(u,v,Vector2(r.position.x+162,r.position.y+82),1)
+		u.say(("דרגה %d" if crew.size()<4 else "%d")%int(g.S.party[i].lv),Vector2(r.position.x+14,r.position.y+18),14,SOFT,-1)
+		u.bar(Rect2(r.position.x+14,r.position.y+33,wide-104,15),v.hp/v.max,Color("#f0566c"),"%d / %d"%[int(v.hp),int(v.max)],v.ghost)
+		u.bar(Rect2(r.position.x+14,r.position.y+56,wide-104,12),v.mp/v.mmax,Color("#4d9cf0"),"%d / %d"%[int(v.mp),int(v.mmax)])
+		tricks(u,v,Vector2(r.position.x+wide-90,r.position.y+82),1)
 	var b=Rect2(640,690,0,0)
 	var full=g.S.bond>=1
 	u.bar(Rect2(1170-12,682,250,11),g.S.bond,Color("#ff7fb8") if not full else Color(1,.75+.2*sin(t*8),.4))
-	u.say("קשר האחיות",Vector2(1148,687),16,Color("#ffb3d4") if not full else GOLD,1)
+	u.strip(Rect2(1050,672,104,28),Color("#fff3cf"))
+	u.say("קשר הלב",Vector2(1148,687),16,Color("#ffb3d4") if not full else GOLD,1)
 func commands(u,list:Array,pick):
 	var who=now.who
 	var icons=["gear/%d_%d_5.webp"%[who,int(g.S.party[who].eq[5][0])],"skill/%d_0.webp"%who,"loot/b21.webp","loot/b30.webp","res://art/star.webp","loot/a14.webp"]
@@ -1294,12 +1480,13 @@ func commands(u,list:Array,pick):
 			u.slot("cmd%d"%i,r,icons[i],Color(DB.TINT[who]) if ok else Color("#555a78"),func():
 				menu="main"
 				choose(c[0]),{"sel":on or u.hot("cmd%d"%i) or menu!="main" and act.get("k","")==c[0],"a":1.0 if ok else .35})
-			u.say(c[1],Vector2(r.get_center().x,r.end.y+14),16,PALE if ok else SOFT)
+			u.badge(Vector2(r.get_center().x,r.end.y+13),c[1],21,Color("#fffaed") if ok else Color("#e6dccb"))
 		var s="מה %s עושה?"%now.name if menu=="main" else "על מי?" if menu=="foe" else "למי?"
-		u.say(s,Vector2(572,668),21,GOLD,1)
+		u.strip(Rect2(596-u.width(s,21)-34,646,u.width(s,21)+34,38),Color("#fff3cf"))
+		u.say(s,Vector2(579,664),21,GOLD,1)
 		if menu!="main":u.button("undo",Rect2(60,648,130,40),"חזרה",func():back(),{"size":17})
 		return
-	var r=Rect2(24,446,612,352)
+	var r=Rect2(26,412,612,382) if menu=="skill" else Rect2(26,440,612,352)
 	u.window(r,"הכוחות של "+now.name if menu=="skill" else "התיק")
 	u.button("undo",Rect2(r.position.x+18,r.position.y+22,110,38),"חזרה",func():back(),{"size":16})
 	var show=pick
@@ -1312,30 +1499,33 @@ func commands(u,list:Array,pick):
 			var ok=DB.SKILL[who][x][3]<=now.mp
 			var skill=DB.SKILL[who][x]
 			var counter=not charge.is_empty() and not charge.broken and skill[2]=="hit" and skill[8]==DB.BOSS[spec.boss][1]
-			if ok and counter:u.card(c.grow(4),Color.TRANSPARENT,Color("#9be57c"),3,13)
-			u.slot(id,c,"",Color(DB.EL_TINT[DB.SKILL[who][x][8]]),func():choose(x),{"sel":cursor==i and u.over==null})
-			u.pic("skill/%d_%d.webp"%[who,x],c.grow(-2),Color.WHITE if ok else Color(.4,.42,.55))
-			u.card(Rect2(c.position.x+4,c.end.y-21,30,18),Color("#0d1c4e"),Color("#6fb8ff"),1,8)
-			u.say(str(DB.SKILL[who][x][3]),Vector2(c.position.x+19,c.end.y-12),14,Color("#bfe0ff"))
+			var up=u.hot(id) or cursor==i and u.over==null
+			var at=Vector2(r.end.x-68-(i%6)*95,r.position.y+118+(i/6)*122-(10 if up else 0))
+			if ok and counter:u.sticker(at,74,Color("#bfe8a6"),t*.4)
+			u.power_card(at,"skill/%d_%d.webp"%[who,x],DB.SKILL[who][x][0],84,ok,((i%6)-2.5)*.022,12 if up else 5,str(DB.SKILL[who][x][3]))
+			u.zone(id,Rect2(at-Vector2(44,58),Vector2(88,116)),func():choose(x))
 		else:u.slot(id,c,DB.item_icon(x),DB.item_tint(x),func():choose(x),{"sel":cursor==i and u.over==null,"n":int(g.S.bag[x])})
 	if show!=null:
 		var a=DB.SKILL[who][show][0] if menu=="skill" else DB.ITEM[show][0]
 		var b=DB.SKILL[who][show][1] if menu=="skill" else DB.ITEM[show][1]
 		if menu=="skill":b+=" (%s)"%DB.EL_NAME[DB.SKILL[who][show][8]]
-		u.say(a,Vector2(r.end.x-36,r.end.y-72),21,GOLD,1)
-		u.say(b,Vector2(r.end.x-36,r.end.y-42),17,PALE,1,540)
+		u.say(a,Vector2(r.end.x-36,r.end.y-(60 if menu=="skill" else 72)),21,GOLD,1)
+		u.say(b,Vector2(r.end.x-36,r.end.y-(32 if menu=="skill" else 42)),17,PALE,1,540)
 func spoils(u):
 	var e=1-pow(1-clampf(prize.t*3,0,1),3)
 	u.draw_rect(g.screen,Color(.02,.02,.1,.5*e))
 	var r=Rect2(60,130+30*(1-e),640,540)
 	u.window(r,"ניצחון!",e)
 	if e<.9:return
-	for i in 3:
+	var crew=g.team()
+	var step=84 if crew.size()<4 else 62
+	for at in crew.size():
+		var i=crew[at]
 		var h=g.S.party[i]
-		var y=r.position.y+84+i*84
-		u.face(i,Vector2(r.end.x-74,y),32,prize.ups[i]>0)
+		var y=r.position.y+(84 if crew.size()<4 else 74)+at*step
+		u.face(i,Vector2(r.end.x-74,y),32 if crew.size()<4 else 23,prize.ups[i]>0)
 		u.say(DB.SIS[i],Vector2(r.end.x-122,y-14),21,PALE,1)
-		if prize.ups[i]>0:u.say("עלתה לדרגה %d! נקודת כוח חדשה"%int(h.lv),Vector2(r.position.x+40,y-14),18,Color("#ffd65c"),-1)
+		if prize.ups[i]>0:u.say("%s לדרגה %d! נקודת כוח חדשה"%[DB.word(i,"עלתה","עלה"),int(h.lv)],Vector2(r.position.x+40,y-14),18,Color("#ffd65c"),-1)
 		else:u.say("דרגה %d"%int(h.lv),Vector2(r.position.x+40,y-14),17,SOFT,-1)
 		u.bar(Rect2(r.position.x+40,y+6,480,12),float(h.xp)/DB.xp_need(int(h.lv))*clampf(prize.t*1.2,0,1),Color("#ffd65c"))
 	u.divider(Vector2(r.get_center().x,r.position.y+318),480)

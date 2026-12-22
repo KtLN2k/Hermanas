@@ -26,7 +26,11 @@ func loadout(t:int,prepared:bool):
 	g.S=g.fresh()
 	g.S.seals=t
 	g.S.bag={"b0":5,"b5":1}
-	for i in 3:
+	g.S.joined=[0,1,2,3,4,5,6]
+	for a in OS.get_cmdline_user_args():      # team:0,1,2,6
+		if a.begins_with("team:"):g.S.team=Array(a.substr(5).split(",")).map(func(v):return int(v))
+	g.S.lead=g.S.team[0]
+	for i in g.team():
 		var h=g.S.party[i]
 		h.lv=LEVELS[t]
 		h.pts=h.lv+t
@@ -66,7 +70,7 @@ func run():
 				f.g=g
 				root.add_child(f)
 				var id=DB.BOSS_OF[DB.REGION[t]]
-				f.begin({"boss":id,"foes":[id],"tier":t+.25,"first":0},null)
+				f.begin({"boss":id,"foes":[id],"tier":t+.25,"first":0,"arena":"grove"},preload("res://src/realm/scenery.gd").backdrop("grove"))
 				if f.over=="win":wins+=1
 				if not f.over in ["win","lose"]:passed=false
 				length+=f.turn_count

@@ -36,15 +36,18 @@ func run():
 	check(g.keeper_weapons(2).is_empty(),"no duplicate weapon")
 	g.S.seals=6
 	g.scr.open("shop","smith")
-	var later=g.scr.wares().filter(func(q):return q.k=="gear" and q.set==DB.TIER[3])
+	var later=[]
+	for i in [0,1]:
+		g.scr.who=i
+		later+=g.scr.wares().filter(func(q):return q.k=="gear" and q.set==DB.TIER[3])
 	check(later.size()==2,"both older weapons remain for sale")
 	check(g.scr.wares().all(func(q):return q.get("id","")!="b28"),"rare materials cannot be bought")
-	g.S.bag={"b11":50,"b25":50,"b10":1}
+	g.S.bag={"b11":50,"b25":50,"b30":1,"b10":1}
 	g.S.coins=5000
 	g.S.party[0].eq[5]=[DB.TIER[4],3]
 	check(not g.upgrade(0,5,DB.TIER[4],3) and g.S.coins==5000 and g.S.bag.b11==50,"no partial payment")
 	g.S.bag.b28=3
-	check(g.scr.surplus().map(func(q):return q.id)==["b10"],"preserve forging materials")
+	check(g.scr.surplus().map(func(q):return q.id)==["b30"],"preserve forging materials")
 	var offer=g.scr.surplus()[0]
 	g.scr.sell(offer)
 	var coins=g.S.coins

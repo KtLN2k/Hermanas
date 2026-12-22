@@ -124,7 +124,7 @@ func atmosphere(screen:Rect2):
 			draw_texture_rect(glow,Rect2(-90,-651,180,1302),false,Color(light,clear*(.062+phase*.014)))
 		draw_set_transform(Vector2.ZERO)
 	if evening>.1 or biome=="night":
-		var pos=(g.get_viewport().get_canvas_transform()*g.world.here())/scale
+		var pos=g.paper.project(g.world.here())/scale
 		var amount=1.0 if biome=="night" else evening
 		draw_texture_rect(glow,Rect2(pos-Vector2(212,232),Vector2(424,404)),false,Color(1,.78,.44,.17*amount))
 

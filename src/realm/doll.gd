@@ -4,26 +4,31 @@ extends Node2D
 const K=preload("res://src/realm/kit.gd")
 const M=preload("res://src/realm/moves.gd")
 const Casual=preload("res://src/realm/casual.gd")
+const DB=preload("res://src/realm/db.gd")
 var unarmed=false
 const PIECE={"crown":0,"tunic":1,"cape":1,"pants":2,"gloves":3,"boots":4,"weapon":5}
 enum {IDLE,WALK,RUN,ATTACK,JUMP}
 enum {X,Y,Z,YAW,ROLL,LEAN,TILT,TW,NOD,TURN,HT,AR,AU,AF,AW,AB,BR,BU,BF,BW,BB,LR,LU,LF,LP,RR,RU,RF,RP,TWO,DRAW,ARR,GLOW,TRAIL,EYE,MOUTH,OB,LIFT,PROP}
+# Storybook proportions: short legs and a big head. The painted limbs were cut for a taller figure (G0).
 const G=[
- {"sh":104.6,"hip":74.5,"th":31.5,"ca":28.5,"ank":14.5,"neck":111.6,"sx":16.4,"hx":9.5,"up":20.0,"fo":17.0,"m":1.0,"tip":68.0,"mid":30.0},
- {"sh":95.0,"hip":68.0,"th":29.0,"ca":26.0,"ank":13.0,"neck":102.0,"sx":15.2,"hx":9.0,"up":19.0,"fo":15.5,"m":.917,"tip":34.0,"mid":9.0},
- {"sh":74.6,"hip":53.5,"th":23.0,"ca":20.0,"ank":10.5,"neck":81.6,"sx":13.2,"hx":7.5,"up":15.3,"fo":13.4,"m":.667,"tip":30.0,"mid":10.0}]
+ {"sh":84.0,"hip":56.0,"th":22.5,"ca":20.5,"ank":13.0,"neck":90.0,"sx":16.0,"hx":9.5,"up":17.5,"fo":15.0,"m":.90,"tip":68.0,"mid":30.0},
+ {"sh":79.0,"hip":53.0,"th":21.0,"ca":19.5,"ank":12.5,"neck":85.5,"sx":14.8,"hx":9.0,"up":16.8,"fo":14.2,"m":.86,"tip":34.0,"mid":9.0},
+ {"sh":68.0,"hip":47.0,"th":19.0,"ca":17.5,"ank":10.5,"neck":74.0,"sx":13.0,"hx":7.5,"up":14.6,"fo":12.8,"m":.667,"tip":30.0,"mid":10.0}]
+const G0=[{"th":31.5,"ca":28.5,"up":20.0,"fo":17.0,"body":30.1},{"th":29.0,"ca":26.0,"up":19.0,"fo":15.5,"body":27.0},{"th":23.0,"ca":20.0,"up":15.3,"fo":13.4,"body":21.1}]
 # Local coordinates relative to the neck anchor in each painted head.
 # The rear quarter of the younger sisters has no visible eye.
-const HEAD_SCALE=[.974,.97,.91]
+const HEAD_SCALE=[1.17,1.15,1.05]
 const EYES=[
- [[[-7.3,-21.1],[7.3,-21.1]],[[.1,-21.4],[13.3,-21.4]],[[12.6,-20.5]],[[15.7,-21]]],
- [[[-7.2,-20.9],[7.2,-20.9]],[[3.5,-20.3],[15,-20.3]],[[14.8,-18]],[]],
- [[[-8,-17.8],[7.5,-17.8]],[[2,-17.2],[13.5,-17.2]],[[14.4,-17.8]],[]]]
-const LIPS=[[[0,-9.3],[7,-9.6],[17,-10.5]],[[0,-9.6],[9.3,-9.5],[17,-9]],[[0,-8.4],[7.6,-8.4],[16,-8]]]
-const SKIN=[Color("#fac49a"),Color("#ffcca4"),Color("#f6b586")]
+ [[[-7.9,-21.9],[8.7,-21.9]],[[2.4,-22.2],[16.1,-22.8]],[[13.7,-22]],[]],
+ [[[-7.5,-18.3],[6.8,-18.8]],[[1.2,-16.6],[13.6,-18.4]],[[12.8,-16.9]],[]],
+ [[[-7.8,-19.7],[7.8,-20.2]],[[2,-18.5],[14.9,-19.5]],[[14.9,-19]],[]]]
+const LIPS=[[[0,-7.4],[9.4,-9.4],[16.4,-9.9]],[[0,-5.9],[6.8,-5.9],[15.1,-6]],[[0,-6.2],[8.1,-6.6],[17.8,-7.6]]]
+const SKIN=[Color("#f3a878"),Color("#f3a878"),Color("#f0a272")]
 const HUE=[Color(.45,.72,1),Color(1,.5,.78),Color(.55,1,.62)]
 static var atlas={}
-var who=0
+var who=0                 # whose body moves: 0 casts, 1 runs in, 2 shoots
+var hero=0                # whose picture is shown: 3-6 are friends, each one painted card
+var outfit=0
 var wear=[0,0,0,0,0,0]
 var anim=IDLE
 var clip="idle"
@@ -70,6 +75,7 @@ var pace=0.0
 var blink=2.0
 var eyelid=0.0
 var polish=0
+var sketch=null           # a frame-by-frame drawing that shows her instead (town and field)
 # A portrait paints to the UI canvas so dialogue, tooltips and transitions can cover it.
 var pen:Node2D
 var frame_x=Transform2D.IDENTITY
@@ -81,7 +87,8 @@ var sn=0.0
 var B={}                   # solved joints of this moment
 class Glow extends Node2D:
 	var d
-	func _draw():d.shine(self)
+	func _draw():
+		if d.sketch==null and d.hero<3:d.shine(self)
 static func sheet(who_:int,set_:int)->Array:
 	var key="%d_%s"%[who_,"head" if set_<0 else str(set_)]
 	if not atlas.has(key):atlas[key]=[load("res://art/realm/rig/"+key+".webp"),JSON.parse_string(FileAccess.get_file_as_string("res://art/realm/rig/"+key+".json"))]
@@ -101,11 +108,15 @@ func _ready():
 	blink=randf_range(.8,4.2)
 func dress(w:int,eq:Array,weapon_up:=0):
 	polish=weapon_up
-	who=w
+	hero=w
+	who=DB.STYLE[w]
 	wear=eq.duplicate()
+	if w>2:
+		var t=DB.tier_of(int(eq[1])) if int(eq[1])>=0 else 0
+		outfit=0 if t<4 else 1 if t<7 else 2
 	sets=[]
-	for i in 6:sets.append(sheet(w,maxi(0,wear[i])))
-	head=sheet(w,-1)
+	for i in 6:sets.append(sheet(who,maxi(0,wear[i]) if w<3 else 0))
+	head=sheet(who,-1)
 	P=M.base(who,fighting).duplicate()
 	pose=P.duplicate()
 	past=P.duplicate()
@@ -116,7 +127,7 @@ func dress(w:int,eq:Array,weapon_up:=0):
 	queue_redraw()
 func keys()->Array:
 	var out=["%d_head"%who]
-	for i in 6:out.append("%d_%d"%[who,maxi(0,wear[i])])
+	for i in 6:out.append("%d_%d"%[who,maxi(0,wear[i]) if hero<3 else 0])
 	return out
 ## The old simple calls: standing, walking, running, her own attack and a jump.
 func play(a:int,again:=true,r:=0.0):
@@ -482,8 +493,72 @@ func limb(src:Array,n:String,a:Vector2,b:Vector2,l:float,w:Transform2D,f:=1.0):
 	var d=b-a
 	part(src,n,w*Transform2D(d.angle()-PI*.5,Vector2(f,clampf(d.length()/l,.3,1.15)),0,a))
 func _draw():
-	paint(self,Transform2D.IDENTITY)
+	if sketch==null:paint(self,Transform2D.IDENTITY)
+const TALL=[0,0,0,150.0,160.0,140.0,138.0]
+## How a friend's card leans, hops and turns for the movement the hidden puppet is playing.
+## `cell` is the part of the picture, `size` the height of the whole picture on the map.
+func card()->Dictionary:
+	var o={"tex":K.pic("friend/%d_%d.webp"%[hero,outfit]),"cell":Rect2(0,0,1,1),"size":TALL[hero],"foot":.012,"tilt":0.0,"lift":air,"st":Vector2.ONE,"flip":false}
+	var going=anim in [WALK,RUN,JUMP] and clip in ["walk","run","jump"]
+	var side="S" if dir in [0,1,7] and not going else ["S","E","E","E","N","W","W","W"][dir]
+	if hero!=4 and (going or side!="S"):
+		o.tex=K.pic("friend/%d_%d_walk.webp"%[hero,outfit])
+		var f=int(fposmod(t,8.0)*.5)%4 if going else 1
+		o.cell=Rect2(f*.25,{"S":0,"E":1,"N":2,"W":3}[side]*.25,.25,.25)
+		o.size=TALL[hero]*1.07
+		o.foot=.043
+	elif dir in [5,6,7]:o.flip=hero==4
+	if going:
+		var s=t/8.0*TAU
+		o.tilt=sin(s*2.0)*(5.0 if clip=="run" else 3.2)
+		o.lift+=absf(sin(s))*(9.0 if clip=="run" else 5.0)
+		return o
+	var k=clampf(time/maxf(.05,M.clip(who,clip)[1]),0,1) if M.CLIPS.has(clip) else 0.0
+	var way=-1.0 if dir>4 else 1.0
+	match clip:
+		"down":
+			o.tilt=-82.0*smoothstep(0,.6,k)
+			o.st=Vector2(1,1-.1*k)
+		"rise":o.tilt=-82.0*(1.0-smoothstep(0,.8,k))
+		"hit":o.tilt=-way*15.0*sin(k*PI)
+		"spin":o.st=Vector2(cos(k*TAU*2.0),1)
+		"slash","slash2","dash","swing","throw","shoot","loose","zap","cast","grand0","aid","wish":
+			o.tilt=way*(-9.0*sin(minf(1,k*2.6)*PI) if k<.385 else 19.0*sin((k-.385)/.615*PI))
+			o.lift+=10.0*sin(k*PI)
+			o.st=Vector2(1.0-.05*sin(k*PI),1.0+.07*sin(k*PI))
+		"leap":o.lift+=74.0*sin(k*PI)
+		"back0","back1","back2":o.tilt=-way*10.0*sin(k*PI)
+		"hold0","aim","aimup","fade":
+			o.st=Vector2(.97,1.05+.012*sin(clock*17.0))
+			o.lift+=4.0
+			o.tilt=sin(clock*15.0)*1.1
+		"guard0","guard1","guard2":o.st=Vector2(1.05,.95+.008*sin(clock*3.0))
+		"tired":
+			o.tilt=way*6.0
+			o.st=Vector2(1.02,.95+.02*sin(clock*3.0))
+		"cheer0","cheer1","cheer2","wave","show","surprise":
+			o.lift+=absf(sin(clock*6.0))*20.0
+			o.tilt=sin(clock*6.0)*7.0
+		_:
+			o.st=Vector2(1,1.0+.012*sin(clock*2.4))
+			o.tilt=sin(clock*1.3)*1.2
+	return o
+func paint_card():
+	var q=card()
+	var s=q.size
+	pen.draw_set_transform_matrix(frame_x)
+	pen.draw_texture_rect(blob,Rect2(-50,-15,100,33),false,Color(.07,.04,.18,.6*shade))
+	pen.draw_set_transform_matrix(frame_x*Transform2D(deg_to_rad(q.tilt),Vector2(q.st.x*(-1 if q.flip else 1),q.st.y),0,Vector2(0,-q.lift)))
+	var px=q.tex.get_size()
+	pen.draw_texture_rect_region(q.tex,Rect2(-s*.5,-s*(1-q.foot),s,s),Rect2(q.cell.position*px,q.cell.size*px),light)
+	pen.draw_set_transform(Vector2.ZERO)
+	pen=null
 func paint(target:Node2D,at:Transform2D):
+	if hero>2:
+		pen=target
+		frame_x=at
+		paint_card()
+		return
 	if sets.is_empty() or B.is_empty():return
 	pen=target
 	frame_x=at
@@ -523,7 +598,7 @@ func trunk(w:Transform2D):
 	if wear[1]<0:
 		Casual.tunic(self,w,a,d)
 		return
-	part(sets[1],"body%d"%v[0],w*Transform2D(d.angle()+PI*.5,Vector2(v[1],clampf(d.length()/(G[who].sh-G[who].hip),.75,1.1)),0,a))
+	part(sets[1],"body%d"%v[0],w*Transform2D(d.angle()+PI*.5,Vector2(v[1],clampf(d.length()/G0[who].body,.6,1.1)),0,a))
 func leg(i:int,w:Transform2D):
 	var l=B.legs[i]
 	var a=pj(l[0])
@@ -534,8 +609,8 @@ func leg(i:int,w:Transform2D):
 	if v[0]==2:side=v[1]
 	if wear[2]<0:Casual.leggings(self,w,a,k,f)
 	else:
-		limb(sets[2],"thigh",a,k,G[who].th,w,side)
-		limb(sets[2],"shin",k,f,G[who].ca,w,side)
+		limb(sets[2],"thigh",a,k,G0[who].th,w,side)
+		limb(sets[2],"shin",k,f,G0[who].ca,w,side)
 	var pit=deg_to_rad(P[RP] if i==0 else P[LP])
 	var n="boot0" if v[0]==0 else "boot4" if v[0]==4 else "boot2"
 	var sx=side if v[0] in [0,4] else v[1]*(1.0 if v[0]==2 else .9)
@@ -548,7 +623,7 @@ func upper(i:int,w:Transform2D):
 	if wear[1]<0:
 		Casual.sleeve(self,w,p,pj(a[1]),false)
 		return
-	limb(sets[1],"upper",p,pj(a[1]),G[who].up,w)
+	limb(sets[1],"upper",p,pj(a[1]),G0[who].up,w)
 	part(sets[1],"pad",w*Transform2D((pj(a[1])-p).angle()*.35-PI*.175,Vector2(1.0 if p.x>=pj(B.chest).x else -1.0,1),0,p))
 func lower(i:int,w:Transform2D):
 	var a=B.a if i==0 else B.b

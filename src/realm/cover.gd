@@ -1,92 +1,103 @@
 extends CanvasLayer
-## The opening picture: the three sisters under the moon of the lantern forest.
-const Scenery=preload("res://src/realm/scenery.gd")
+## The opening picture: the three sisters on the old bridge under the
+## constellation, brought to life with light that breathes in the painting.
+## Every effect is pinned to a point of the painting (`PIC` pixels), so it stays
+## on the book, the star and the sky at any screen size.
 const K=preload("res://src/realm/kit.gd")
-const Doll=preload("res://src/realm/doll.gd")
-## little things each sister does while the title waits
-const HABITS=[["wave","think","look","stretch","wish","fidget0"],["wave","look","stretch","spin","fidget1","back2"],["wave","look","stretch","aimup","fidget2","jump"]]
-var dolls=[]
-var next=[]
-var bugs=[]
-var cheered=false
-const CAST=[[2,2,Vector2(930,672),1.06,7],[1,7,Vector2(506,672),1.06,1],[0,9,Vector2(718,700),1.2,0]]
-var back
+const ART="res://art/ui/scene_title.webp"
+## stars of the constellation over the sisters, in painting pixels
+const STARS=[Vector2(1040,62),Vector2(1185,45),Vector2(1121,80),Vector2(1142,130),Vector2(1008,107),Vector2(1230,20),Vector2(1290,96),Vector2(430,205)]
+const BOOK=Vector2(888,372)          # Abigail's open book
+const WISH=Vector2(1369,496)         # the little star in Avia's hands
+const SUN=Vector2(1515,418)
+
+## Draws one layer of the title's light; `cover.paint` does the work.
+class Layer extends Node2D:
+	var cover
+	var front:=false
+	func _draw():cover.paint(self,front)
+
+var back:Sprite2D
+var glow_layer:Layer
+var petal_layer:Layer
 var t=0.0
-var lily
-var halo
+var cheer_at=-99.0
+var zoom=1.0
 
 func _ready():
 	layer=1
 	back=Sprite2D.new()
-	back.texture=Scenery.backdrop("lanterns")
+	back.texture=K.pic(ART)
+	back.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	back.position=Vector2(720,405)
 	add_child(back)
-	Scenery.new().attach(back,"lanterns",get_parent().conf.reduce)
-	for p in [[Vector2(1078,70),520,Color(.75,.82,1),.5],[Vector2(720,520),1000,Color(.5,.62,1),.3],[Vector2(230,300),420,Color(1,.72,.35),.4],[Vector2(1215,300),420,Color(1,.72,.35),.4]]:glow(p[0],p[1],p[2],p[3])
-	for c in CAST:
-		var s=Sprite2D.new()
-		s.texture=K.pic("res://art/ui/fx_glow.png")
-		s.position=c[2]+Vector2(0,-4)
-		s.scale=Vector2(1.9,.52)*c[3]
-		s.modulate=Color(.02,.02,.12,.85)
-		add_child(s)
-		var l=Doll.new()
-		l.scale=Vector2.ONE*c[3]*1.62
-		l.dress(c[0],[c[1],c[1],c[1],c[1],c[1],c[1]])
-		l.position=c[2]+Vector2(0,6)
-		l.dir=[0,1,7][c[0]]
-		l.yaw=l.goal()
-		add_child(l)
-		dolls.append(l)
-		next.append(1.2+c[0]*1.7)
-	for i in 12:
-		var f=glow(Vector2(randf_range(40,1400),randf_range(260,780)),randf_range(16,34),Color(1,.9,.55),0)
-		f.set_meta("seed",randf()*20)
-		bugs.append(f)
-	halo=glow(Vector2.ZERO,330,Color(1,.84,.45),.75)
-	lily=Sprite2D.new()
-	lily.texture=K.pic("res://art/star.webp")
-	lily.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	lily.scale=Vector2.ONE*118.0/maxf(1,lily.texture.get_height())
-	add_child(lily)
-func glow(p:Vector2,size:float,c:Color,a:float)->Sprite2D:
-	var s=Sprite2D.new()
-	s.texture=K.pic("res://art/ui/fx_glow.png")
-	s.position=p
-	s.scale=Vector2.ONE*size/128.0
-	s.material=K.glow()
-	s.modulate=Color(c.r,c.g,c.b,a)
-	add_child(s)
-	return s
+	glow_layer=Layer.new()
+	glow_layer.cover=self
+	glow_layer.material=K.glow()
+	add_child(glow_layer)
+	petal_layer=Layer.new()
+	petal_layer.cover=self
+	petal_layer.front=true
+	add_child(petal_layer)
+
+## Screen position of a point of the painting.
+func pin(p:Vector2)->Vector2:
+	return back.position+(p-back.texture.get_size()*.5)*back.scale.x
+
 func _process(dt):
 	if not visible:return
 	if get_parent().conf.reduce:dt=0.0
 	t+=dt
 	var fill=get_parent().screen.size/back.texture.get_size()
-	back.scale=Vector2.ONE*maxf(.95,maxf(fill.x,fill.y)*1.025)*(1+.014*sin(t*.16))
-	lily.position=Vector2(1130+sin(t*.7)*34,470+sin(t*1.3)*18)
-	lily.rotation=sin(t*.9)*.1
-	halo.position=lily.position
-	halo.modulate.a=.6+.18*sin(t*2.4)
-	for f in bugs:
-		var k=float(f.get_meta("seed"))
-		f.position+=Vector2(sin(t*.6+k)*14,cos(t*.43+k*1.7)*9-4)*dt
-		if f.position.y<240:f.position.y=790
-		f.modulate.a=clampf(sin(t*1.1+k*3.0),0,1)*.75
-	for i in dolls.size():
-		var d=dolls[i]
-		next[i]-=dt
-		if next[i]<0:
-			if d.clip in ["idle",""]:
-				next[i]=randf_range(4.0,8.5)
-				d.act(HABITS[d.who].pick_random(),.9)
-			elif d.clip in ["think","cheer0","cheer1","cheer2","talk"]:
-				d.play(Doll.IDLE)
-				next[i]=randf_range(2.0,4.0)
+	# a slow push in over the first seconds, then a breath that never stops
+	var arrive=1.0-pow(1.0-clampf(t/9.0,0,1),3)
+	zoom=lerpf(1.07,1.0,arrive)*(1+.006*sin(t*.21))
+	back.scale=Vector2.ONE*maxf(fill.x,fill.y)*1.01*zoom
+	back.position=Vector2(720+sin(t*.11)*5,405)
+	glow_layer.queue_redraw()
+	petal_layer.queue_redraw()
+
+func sprite(n:Node2D,tex:String,p:Vector2,size:Vector2,c:Color,turn:=0.0):
+	var img=K.pic(tex)
+	if img==null:return
+	n.draw_set_transform(p,turn,Vector2.ONE)
+	n.draw_texture_rect(img,Rect2(-size*.5,size),false,c)
+	n.draw_set_transform(Vector2.ZERO,0,Vector2.ONE)
+
+func paint(n:Node2D,front:bool):
+	var s=back.scale.x/.8612          # 1.0 when the painting is 1440 wide
+	var cheer=clampf(1.0-(t-cheer_at)/1.6,0,1)
+	if front:
+		for i in 22:                    # petals drifting across the bridge
+			var x=fposmod(i*213.7-t*(16+i%5*7),1540)-50
+			var y=fposmod(i*131.3+t*(13+i%4*6),900)-45
+			var size=(9+i%8)*1.4
+			sprite(n,"res://art/petal.png",Vector2(x,y+sin(t+i)*14),Vector2(size,size),Color(1,1,1,.7),t*.8+i)
+		return
+	# the constellation twinkles, one star at a time
+	for i in STARS.size():
+		var beat=pow(maxf(0,sin(t*1.3+i*1.9)),3)
+		var size=(50+64*beat)*s
+		sprite(n,"res://art/ui/fx_spark.png",pin(STARS[i]),Vector2(size,size),Color(1,.9,.62,.3+.6*beat),t*.15)
+	# the open book glows and breathes light
+	var book=(250+30*sin(t*1.7))*s*(1+cheer*.5)
+	sprite(n,"res://art/ui/fx_glow.png",pin(BOOK),Vector2(book,book),Color(1,.78,.34,.28+.1*sin(t*1.7)+cheer*.4))
+	# Avia's little star and the setting sun
+	var wish=(190+26*sin(t*2.1))*s*(1+cheer*.6)
+	sprite(n,"res://art/ui/fx_glow.png",pin(WISH),Vector2(wish,wish),Color(1,.82,.36,.5+cheer*.4))
+	sprite(n,"res://art/ui/fx_glow.png",pin(SUN),Vector2(420,420)*s,Color(1,.62,.28,.2+.06*sin(t*.7)))
+	# sparks rising out of the book in a soft spiral
+	for i in 12:
+		var q=fposmod(t*(.16+cheer*.3)+i/12.0,1.0)
+		var p=BOOK+Vector2(sin(q*9+i)*46*(1-q*.3),-q*300)
+		var size=(22+12*sin(q*PI))*s
+		sprite(n,"res://art/ui/fx_spark.png",pin(p),Vector2(size,size),Color(1,.86,.5,sin(q*PI)*.9),t+i)
+	# now and then a falling star crosses the sky
+	var shot=fposmod(t-2.0,11.0)
+	if shot<.9:
+		var a=pin(Vector2(700+shot*560,40+shot*170))
+		sprite(n,"res://art/ui/fx_arrow.png",a,Vector2(250,30)*s,Color(.8,.9,1,sin(shot/.9*PI)),.31)
+
+## The sisters' light answers the player's first press.
 func cheer():
-	if cheered:return
-	cheered=true
-	for i in dolls.size():
-		var d=dolls[i]
-		get_tree().create_timer(i*.12).timeout.connect(func():d.act("cheer%d"%d.who,1.0))
-		next[i]=3.5
+	cheer_at=t

@@ -8,7 +8,8 @@ const PAGES=[
 	[2,"הוספתי פעמון למגדל שבציור. עכשיו כל הכפר יֵדע מתי לקום.","להפוך דף","talk"],
 	[1,"אביה, איפה הפעמון? נשאר רק החוט. אני נשבעת שהוא היה פה לפני רגע.","להביט מקרוב","look"],
 	[0,"ששש… שלוש נקישות. זה בא מתוך הדף. אולי מישהו מנסה לצאת?","לנקוש בחזרה","think"],
-	[2,"יש שם כוכב קטן! בואו נבקש יחד שהוא ימצא את הדרך הביתה.","לבקש משאלה","wish"]]
+	[2,"יש שם כוכב קטן! בואו נבקש יחד שהוא ימצא את הדרך הביתה.","לבקש משאלה","wish"],
+	[1,"רגע… למה הדף מושך לי את היד? אביגיל! אביה! תחזיקו חזק!","להחזיק ידיים","surprise"]]
 var page=0
 var age=0.0
 var room:Texture2D
@@ -21,7 +22,7 @@ func turn(g,skip:=false):
 	if age<.2:return
 	page+=1
 	age=0
-	g.sound("sfx_leaf%d"%page,-5)
+	g.sound("sfx_leaf%d"%mini(page,3),-5)
 	gesture(g)
 
 func gesture(g):
@@ -31,6 +32,17 @@ func gesture(g):
 		if page==3:d.act("wish")
 		elif i==PAGES[page][0]:d.act(PAGES[page][3])
 		else:d.play(0)
+
+## The girls in their own clothes, cut from the same drawings that walk in the field.
+func sister(u,i:int,foot:Vector2,tint:Color,t:float):
+	var speaks=i==PAGES[page][0] and age<PAGES[page][1].length()/34.0
+	var lean=sin(t*1.3+i*2)*.012+(sin(t*7)*.028 if speaks else 0.0)
+	var hop=absf(sin(t*4.4+i))*12 if page==3 else 0.0
+	if page==4:hop=26+sin(t*5+i*2)*14
+	u.draw_set_transform(foot,0,Vector2(1,.24))
+	u.draw_circle(Vector2.ZERO,78-hop*.6,Color(.04,.02,.1,.36))
+	var size=2.0 if i<2 else 2.16
+	u.painted(i,foot-Vector2(0,hop),size,[1,7,0][i],tint,page==4,lean)
 
 func notebook(u,p:Vector2,t:float):
 	u.draw_set_transform(p)
@@ -59,10 +71,10 @@ func notebook(u,p:Vector2,t:float):
 		for j in 3:
 			var pulse=fposmod(t*.75-j*.18,1)
 			u.draw_arc(Vector2(-60,8),7+27*pulse,0,TAU,32,Color(ink,1-pulse),2,true)
-	if page==3:
+	if page>=3:
 		var lift=Vector2(-60,-55+cos(t*2)*6)
-		u.pic("res://art/ui/fx_glow.png",u.square(lift,180),Color("#ffce68"))
-		u.star(lift,24,Color("#fff7bc"),t*.4)
+		u.pic("res://art/ui/fx_glow.png",u.square(lift,180 if page==3 else 520+sin(t*5)*40),Color("#ffce68"))
+		u.star(lift,24 if page==3 else 40,Color("#fff7bc"),t*.4)
 	u.draw_set_transform(Vector2.ZERO)
 
 func paint(u):
@@ -79,14 +91,16 @@ func paint(u):
 		var q=Vector2(42+fposmod(227*j+t*4,1360),132+fposmod(83*j-t*7,398))
 		u.star(q,2+j%4,Color(GOLD,.48+.24*sin(j+t*2)))
 	u.pic("res://art/ui/fx_glow.png",Rect2(305,-100,830,319),Color(.04,.035,.15,.78))
+	u.night=true
 	u.say("ערב אחד, לפני השינה",Vector2(720,62),38,GOLD)
+	u.night=false
 	u.divider(Vector2(720,107),410,.85)
 	u.button("skip",Rect2(56,42,175,65),"דילוג",func():turn(g,true))
 	var row=PAGES[page]
 	for i in [0,1,2]:
 		var foot=[Vector2(440,521),Vector2(1000,521),Vector2(720,495)][i]
 		var tint=Color.WHITE if i==row[0] or page==3 else Color("#ccc7ec")
-		u.model(i,foot,2.16,[1,7,0][i],tint)
+		sister(u,i,foot,tint,t)
 	notebook(u,Vector2(720,504),t)
 	u.zone("book",Rect2(555,390,330,180),func():turn(g),"")
 	u.card(Rect2(135,584,1170,194),Color(INK,.95),GOLD,2,24,Color(0,0,0,.54),18)
@@ -98,6 +112,6 @@ func paint(u):
 		u.star(start+Vector2(side*147,0),3.2,GOLD)
 	u.say(DB.SIS[row[0]],Vector2(720,609),25,GOLD)
 	u.say(row[1],Vector2(720,652),28,Color("#fff5e4"),0,1110)
-	for j in 4:u.star(Vector2(1202-j*29,725),10,GOLD if j<=page else Color("#54587d"))
+	for j in PAGES.size():u.star(Vector2(1202-j*29,725),10,GOLD if j<=page else Color("#54587d"))
 	if not g.touch_mode:u.say("Enter",Vector2(254,727),20,Color("#d1cfed"))
 	u.button("next_page",Rect2(548,694,344,65),row[2],func():turn(g),{"sel":true,"size":24,"snd":""})

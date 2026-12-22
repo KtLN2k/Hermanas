@@ -10,6 +10,10 @@ const Fight=preload("res://src/realm/fight.gd")
 const Ui=preload("res://src/realm/ui.gd")
 const Screens=preload("res://src/realm/screens.gd")
 const Weather=preload("res://src/realm/weather.gd")
+const Paper=preload("res://src/realm/paper.gd")
+const Trail=preload("res://src/realm/trail.gd")
+const Tales=preload("res://src/realm/tales.gd")
+const Tower=preload("res://src/realm/tower.gd")
 const Cover=preload("res://src/realm/cover.gd")
 const Journey=preload("res://src/realm/journey_file.gd")
 const Transfer=preload("res://src/realm/transfer.gd")
@@ -38,6 +42,9 @@ var veil=1.0
 var veil_to=0.0
 var veil_text=""
 var busy=false
+var board                  # what is pinned round the page, painted now and then
+var board_view
+var paper                  # the pop-up book everything is shown in
 var mode="title"          # title, prologue, field, fight
 var talk=[]
 var talk_at=0
@@ -76,11 +83,35 @@ func set_difficulty(level:int):
 # never sold, upgraded or counted as part of an armour set.
 func fresh()->Dictionary:
 	var party=[]
-	for i in 3:
-		var sk={}
-		for k in DB.START_SKILL[i]:sk[str(k)]=1
-		party.append({"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[-1,0],[-1,0],[-1,0],[-1,0],[-1,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":""}})
-	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
+	for i in DB.HEROES:party.append(DB.hero(i))
+	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"joined":[0,1,2],"team":[0,1,2],"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
+## A new journey: the youngest wakes up alone in the meadow, and has to find the others.
+func alone():
+	S=fresh()
+	S.joined=[2]
+	S.team=[2]
+	S.lead=2
+	S.coins=40
+	S.bag={"b0":3,"b16":2}
+	S.map="meadow"
+	S.flags={"open":1,"intro":1}
+	var m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/meadow.json"))
+	S.rest=["meadow",float(m.spawn[0]),float(m.spawn[1])]
+	heal_all()
+## Everyone who has joined, and the four at most who walk and fight together.
+func joined()->Array:return S.joined.map(func(i):return int(i))
+func team()->Array:return S.team.map(func(i):return int(i))
+## Words for one girl, for girls only, and for a mixed company.
+func crew(one:String,girls:String,mixed:String)->String:
+	var t=team()
+	return one if t.size()==1 else mixed if t.any(func(i):return DB.MALE[i]) else girls
+func set_team(list:Array):
+	if list.is_empty() or list.size()>4:return
+	S.team=list
+	if not int(S.lead) in list:
+		S.lead=int(list[0])
+		if mode=="field" and not world.dolls.is_empty():world.refresh()
+	sound("sfx_equip")
 func _ready():
 	transfer=Transfer.new(self)
 	randomize()
@@ -90,14 +121,17 @@ func _ready():
 	world=World.new()
 	world.g=self
 	add_child(world)
+	paper=Paper.new()
+	paper.g=self
+	add_child(paper)
 	var l=CanvasLayer.new()
 	l.layer=2
 	add_child(l)
 	sky=Weather.new()
 	sky.g=self
 	l.add_child(sky)
-	var f=CanvasLayer.new()
-	f.layer=3
+	var f=Node2D.new()              # battles are played on the flat map too, and shown by the theatre
+	paper.veil(f)
 	add_child(f)
 	fight=Fight.new()
 	fight.g=self
@@ -109,6 +143,15 @@ func _ready():
 	ui=Ui.new()
 	ui.g=self
 	u.add_child(ui)
+	board_view=SubViewport.new()
+	board_view.transparent_bg=true
+	board_view.size=Vector2i(1440,810)
+	board_view.render_target_update_mode=SubViewport.UPDATE_ONCE
+	add_child(board_view)
+	board=Ui.new()
+	board.g=self
+	board.board=true
+	board_view.add_child(board)
 	scr=Screens.new()
 	scr.g=self
 	get_viewport().size_changed.connect(resize)
@@ -130,8 +173,8 @@ func layout(size:Vector2,safe:=Vector2.ZERO):
 	screen=Rect2(-inset/factor,size/factor)
 	extra=((inset-safe)/factor).max(Vector2.ZERO)
 	left_pad=Vector2(-extra.x,extra.y)
+	if board:board.zones=[]
 	ui.get_parent().transform=glass
-	fight.get_parent().transform=glass
 	if cover:cover.transform=glass
 	sky.scale=size/BASE
 	release_stick()
@@ -282,7 +325,7 @@ func tap(p:Vector2):
 		if cover:cover.cheer()
 		sound("sfx_start")
 	elif mode=="fight":fight.tap()
-	elif mode=="field" and not locked():world.tap(get_viewport().get_canvas_transform().affine_inverse()*(glass*p))
+	elif mode=="field" and not locked():world.tap(paper.touch(glass*p))
 func key(k:int):
 	if mode!="fight" and (busy or (mode=="field" and world.frozen)):return
 	var go=k in [KEY_SPACE,KEY_ENTER,KEY_KP_ENTER,KEY_E]
@@ -315,8 +358,9 @@ func key(k:int):
 		if world.near:world.touch(world.near)
 		elif k==KEY_SPACE:world.jump()
 	elif k in [KEY_X,KEY_F]:world.swing()
-	elif k==KEY_TAB or k==KEY_Q:swap((int(S.lead)+1)%3)
-	elif k in [KEY_1,KEY_2,KEY_3]:swap(k-KEY_1)
+	elif k==KEY_TAB or k==KEY_Q:swap(team()[(team().find(int(S.lead))+1)%team().size()])
+	elif k>=KEY_1 and k<=KEY_4:
+		if k-KEY_1<team().size():swap(team()[k-KEY_1])
 	elif k==KEY_I or k==KEY_B:scr.open("bag")
 	elif k==KEY_C:scr.open("hero")
 	elif k==KEY_P:scr.open("sisters")
@@ -332,7 +376,7 @@ func back():
 	if scr.name!="":scr.close()
 	elif mode=="fight":fight.back()
 func swap(i:int):
-	if i==int(S.lead) or locked() or world.frozen or world.strike>=0:return
+	if i==int(S.lead) or not i in team() or locked() or world.frozen or world.strike>=0:return
 	S.lead=i
 	world.refresh()
 	FX.play(world.stage,"act_14",world.here()+Vector2(0,-60),{"size":200,"fps":30,"z_index":4})
@@ -375,6 +419,7 @@ func start(resume:bool):
 		prologue.page=0
 		prologue.age=0
 		if cover:cover.visible=false
+		alone()
 		for i in 3:ui.models[i].dress(i,looks(i))
 		prologue.gesture(self)
 		veil_to=0
@@ -397,7 +442,8 @@ func enter_field(resume:bool):
 	await get_tree().create_timer(.2).timeout
 	veil_to=0
 	busy=false
-	if resume and S.map=="bedroom" and int(S.seals)>=9:greet()
+	if S.flags.get("open",0)>0:Tales.open_greet(self)
+	elif resume and S.map=="bedroom" and int(S.seals)>=9:greet()
 	elif S.map=="bedroom" and S.flags.get("intro",0)==0:
 		S.flags["intro"]=1
 		speak("start",wake)
@@ -430,6 +476,7 @@ func arrive(to:String,from:="",at=null):
 	if world.m.safe and not to.begins_with("lair_"):S.rest=[to,S.at[0],S.at[1]]
 	store()
 func greet():
+	if Tales.open_greet(self):return
 	var m=S.map
 	if S.flags.get("met:"+m,0)==0 and DB.STORY.has(m):
 		S.flags["met:"+m]=1
@@ -441,7 +488,7 @@ func greet():
 func wake():
 	await travel("village","")
 # ------------------------------------------------------------------ talking
-func speak(id:String,then:=Callable()):say(DB.STORY[id],then)
+func speak(id:String,then:=Callable()):say(DB.STORY[id].duplicate()+Tales.voices(self,"story",id),then)
 func say(rows:Array,then:=Callable()):
 	release_stick()
 	talk=rows
@@ -503,6 +550,8 @@ func close_popup():
 func use(s):
 	match s.kind:
 		"chime":Chimes.visit(self,s)
+		"trail":Trail.visit(self,s)
+		"tale":Tales.visit(self,s)
 		"return":travel("village","")
 		"npc":
 			if s.has("who"):s.who.act("talk")
@@ -523,6 +572,7 @@ func use(s):
 			for d in world.dolls:FX.play(world.top,"aid_1",d.position+Vector2(0,-40),{"size":150})
 			sound("sfx_heal")
 			toast("החיים והמאנה מלאים, והמסע נשמר.","loot/b10.webp")
+			if Tales.opening(self)==0:scr.open("camp")
 		"notice":scr.open("board")
 		"bed":ask("לישון עד הבוקר? זה ממלא חיים ומאנה.",[["לילה טוב",func():sleep(0)],["עוד לא",Callable()]])
 		"scope":scr.open("words")
@@ -549,12 +599,14 @@ func once(k:String,gifts:Dictionary):
 	gift(gifts,"מתנה עתיקה")
 func ask(q:String,answers:Array):scr.ask(q,answers)
 func chat(i:int):
+	if Tales.talk(self,i):return
+	if Trail.talk(self,i):return
 	var me="npc/%d"%i
 	for k in S.quests:                       # a letter brought by hand
 		var q=DB.QUEST[k]
 		if q[3]=="meet" and q[4]==i and int(S.quests[k])==0:
 			S.quests[k]=1
-			say([[me,"מכתב? בשבילי? …תגידו לשליח שהמילים הגיעו."],["2","נגיד לו."]])
+			say(DB.MEET[k].duplicate())
 			sound("sfx_perfect")
 			return
 	for k in DB.QUEST:
@@ -563,7 +615,7 @@ func chat(i:int):
 			return
 	for k in DB.QUEST:
 		var q=DB.QUEST[k]
-		if q[0]==i and not S.quests.has(k) and int(S.seals)>=q[8]:
+		if q[0]==i and DB.quest_open(k,S):
 			say([[me,q[2]]],func():ask(q[1]+": לקחת את המשימה?",[["בטח!",func():take(k)],["אחר כך",func():serve(i)]]))
 			return
 	serve(i)
@@ -577,7 +629,7 @@ func serve(i:int):
 	elif n[1]=="words":scr.open("words")
 	elif n[1]=="hall":scr.open("hall")
 	else:scr.open("shop",n[1])
-func inn_price()->int:return 12+6*int(S.party[0].lv)
+func inn_price()->int:return 12+6*int(S.party[int(S.lead)].lv)
 func sleep(cost:int):
 	if int(S.coins)<cost:
 		toast("חסרים מטבעות. גם בבית יש מיטות, והן בחינם.")
@@ -609,6 +661,7 @@ func quest_have(k:String)->int:
 	match q[3]:
 		"bring":return mini(q[5],int(S.bag.get(q[4],0)))
 		"seal":return mini(q[5],int(S.seals))
+		"tower":return mini(q[5],Tower.best(self))
 	return mini(q[5],int(S.quests.get(k,0)))
 func quest_ready(k:String)->bool:return quest_have(k)>=DB.QUEST[k][5]
 func finish(k:String):
@@ -620,9 +673,10 @@ func finish(k:String):
 	for s in world.spots:if s.kind=="npc" and int(s.i)==int(q[0]) and s.has("who"):s.who.act("happy")
 	var d=q[7].duplicate()
 	d["b6"]=q[6]
-	for h in S.party:gain(h,20+q[6]/3)
+	for i in joined():gain(S.party[i],20+q[6]/3)
 	say([["npc/%d"%q[0],q[9]]],func():gift(d,"תודה על העזרה"))
 func marker(i:int)->String:
+	if Trail.wants(self,i):return "!"
 	var best=""
 	for k in DB.QUEST:
 		var q=DB.QUEST[k]
@@ -631,7 +685,7 @@ func marker(i:int)->String:
 		if S.quests.has(k) and int(S.quests[k])>=0:
 			if quest_ready(k):return "?"
 			if best=="":best="…"
-		elif not S.quests.has(k) and int(S.seals)>=q[8]:best="!"
+		elif DB.quest_open(k,S):best="!"
 	return best
 # ------------------------------------------------------------------ treasure and goods
 func add(idn:String,n:=1):
@@ -692,7 +746,7 @@ func chest(s):
 		_:
 			var set_=DB.TIER[mini(9,t+1)]
 			var left=[]
-			for i in 3:for slot in 5:if not has_gear(i,set_,slot):left.append([i,set_,slot])
+			for i in joined():for slot in 5:if not has_gear(i,set_,slot):left.append([i,set_,slot])
 			left.sort_custom(func(a,b):return hash(str(a)+S.map+str(s.i))<hash(str(b)+S.map+str(s.i)))
 			var d={"b11":1+t/3}
 			if left.is_empty():gift({"b6":120+80*t,"b10":2},"אוצר!")
@@ -731,24 +785,27 @@ func stats(i:int,trial:Dictionary={})->Dictionary:
 	for a in DB.ACC:
 		if h.acc[a]!="":
 			var d=DB.ITEM[h.acc[a]][4]
-			for k in d:o[k]+=d[k]
+			for k in d:if o.has(k):o[k]+=d[k]
+	o["gem"]=DB.ITEM[h.acc.gem][4] if h.acc.gem!="" else {}
 	for w in S.words:
 		var q=DB.WORDS[int(w)]
 		o[q[1]]+=q[2]
 	o["set"]=0
 	for s in sets:
-		if sets[s]>=6:o.set=2
+		if sets[s]>=6:
+			o.set=2
+			for k in DB.SET_PERK[s]:o[k]+=DB.SET_PERK[s][k]
 		elif sets[s]>=4:o.set=maxi(o.set,1)
 	var m=1.0+o.allup+[0.0,.05,.1][o.set]+(.05 if S.flags.get("bless",0)>0 else 0.0)
 	for k in ["hp","mp","atk","def"]:o[k]=roundf(o[k]*m)
 	return o
 func heal_all():
-	for i in 3:
+	for i in DB.HEROES:
 		var s=stats(i)
 		S.party[i].hp=int(s.hp)
 		S.party[i].mp=int(s.mp)
 func fill_caps():
-	for i in 3:
+	for i in DB.HEROES:
 		var s=stats(i)
 		S.party[i].hp=clampi(int(S.party[i].hp),0,int(s.hp))
 		S.party[i].mp=clampi(int(S.party[i].mp),0,int(s.mp))
@@ -761,17 +818,18 @@ func gain(h:Dictionary,xp:int)->int:
 		h.pts=int(h.pts)+1
 		up+=1
 	if up:
-		var i=S.party.find(h)
+		var i=0
+		while not is_same(S.party[i],h):i+=1
 		var s=stats(i)
 		h.hp=int(s.hp)
 		h.mp=int(s.mp)
 	return up
 func walk_bonus()->float:
-	for h in S.party:if h.acc.charm=="a14":return 1.15
+	for i in team():if S.party[i].acc.charm=="a14":return 1.15
 	return 1.0
 func sum(k:String)->float:
 	var o=0.0
-	for i in 3:o+=stats(i)[k]
+	for i in team():o+=stats(i)[k]
 	return o
 func rank(i:int,k:int)->int:return int(S.party[i].sk.get(str(k),0))
 ## Why a power cannot be learned yet ("" when it can).
@@ -790,7 +848,7 @@ func learn(i:int,k:int):
 	S.party[i].pts-=1
 	S.party[i].sk[str(k)]=rank(i,k)+1
 	sound("sfx_magic")
-	toast("%s למדה: %s, דרגה %d"%[DB.SIS[i],DB.SKILL[i][k][0],rank(i,k)],"skill/%d_%d.webp"%[i,k])
+	toast("%s %s: %s, דרגה %d"%[DB.SIS[i],DB.word(i,"למדה","למד"),DB.SKILL[i][k][0],rank(i,k)],"skill/%d_%d.webp"%[i,k])
 func can_pay(cost:Dictionary)->bool:
 	return int(S.coins)>=cost.coins and int(S.bag.get("b11",0))>=cost.ore and int(S.bag.get("b25",0))>=cost.iron and int(S.bag.get("b28",0))>=cost.feathers
 ## Revalidate on the button press, including the quoted level. Two quick presses
@@ -821,6 +879,9 @@ func wear(i:int,gear_at:int):
 	sound("sfx_equip")
 	if mode=="field":world.refresh()
 func wear_acc(i:int,idn:String):
+	if not DB.fits(idn,i):
+		toast("האבן הזאת שייכת ל%s."%DB.SIS[int(DB.ITEM[idn][4].who)],DB.item_icon(idn))
+		return
 	var k=DB.ITEM[idn][2]
 	var old=S.party[i].acc[k]
 	spend(idn)
@@ -838,10 +899,10 @@ func unwear_acc(i:int,k:String):
 func use_item(idn:String,i:int)->bool:
 	var e=DB.ITEM[idn][4]
 	if e.has("point"):
-		for h in S.party:h.pts=int(h.pts)+1
+		for j in joined():S.party[j].pts=int(S.party[j].pts)+1
 		spend(idn)
 		sound("sfx_magic")
-		toast("לכל אחות נוספה נקודת כוח!",DB.item_icon(idn))
+		toast("לכל אחד בחבורה נוספה נקודת כוח!",DB.item_icon(idn))
 		return true
 	if e.has("home"):
 		if S.map=="village":
@@ -858,7 +919,7 @@ func use_item(idn:String,i:int)->bool:
 		toast("כל התיבות באזור מסומנות במפה הקטנה.",DB.item_icon(idn))
 		return true
 	var done=false
-	for j in (range(3) if e.has("party") else [i]):
+	for j in (joined() if e.has("party") else [i]):
 		var h=S.party[j]
 		var s=stats(j)
 		if int(h.hp)<=0:
@@ -876,29 +937,32 @@ func use_item(idn:String,i:int)->bool:
 	if done:
 		spend(idn)
 		sound("sfx_heal")
-	else:toast("זה לא יעזור לה עכשיו.")
+	else:toast("זה לא יעזור עכשיו.")
 	return done
 # ------------------------------------------------------------------ fights
 func encounter(f,first:int):
-	if busy:return
+	if busy or Tales.meets(self,f):return
 	var kinds=[f.id]
 	var t=DB.place_tier(S.map)
 	var near_=DB.REGION[t]
+	var crowd=team().size()
 	var pool=[]
 	for q in world.m.foes:if int(q[0])!=f.id:pool.append(int(q[0]))
 	var n=int(f.get_meta("count"))+(1 if randf()<.35 and int(S.fights)>2 else 0)
-	for i in n-1:kinds.append(f.id if randf()<.6 or pool.is_empty() else pool.pick_random())
-	begin({"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":S.map,"from":f,"near":near_})
+	n=mini(n,1 if crowd==1 else crowd+1)
+	for i in mini(n,4)-1:kinds.append(f.id if randf()<.6 or pool.is_empty() else pool.pick_random())
+	begin({"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":DB.arena(S.map),"from":f,"near":near_})
 func begin(spec:Dictionary):
 	release_stick()
 	world.halt()
 	busy=true
 	if S.map.begins_with("lair_") or S.map in ["mines"]:spec.arena=S.map
+	spec.arena=DB.arena(spec.arena)
 	var pic=Scenery.backdrop(spec.arena)
 	sound("sfx_battle")
 	world.shake=0 if conf.reduce else 5
 	scr.flash=0 if conf.reduce else .46
-	music("boss2" if spec.has("boss") else "battle")
+	music("boss2" if spec.has("boss") or spec.has("elite") else "battle")
 	await get_tree().create_timer(.28).timeout
 	veil_to=1
 	await get_tree().create_timer(.42).timeout
@@ -937,11 +1001,22 @@ func fight_over(win:bool,spec:Dictionary,fled:=false):
 	veil_to=0
 	busy=false
 	S.at=[world.here().x,world.here().y] if win else S.at
+	if win and spec.has("tower"):
+		store()
+		Tower.won(self,spec.tower)
+		return
 	if win and spec.has("boss"):
 		boss_calmed(spec.boss)
 		return
+	if win and spec.has("tale"):
+		store()
+		Tales.won(self,spec.tale)
+		return
+	if win and spec.has("elite"):
+		Trail.leader_calmed(self,spec.elite)
+		return
 	store()
-	if not win and not fled:say([["lily","ששש. זה היה רק חלום רע. החזרתי אתכן למקום בטוח לנוח."],["1","הפעם אני הולכת ראשונה."]])
+	if not win and not fled:say([["dudido","ששש. זה היה רק חלום רע. גררתי אותך עד לכאן, ואת כבדה מהמראה שלך."],["2","ננסה שוב. לאט."]] if joined().size()==1 else [["lily","ששש. זה היה רק חלום רע. החזרתי אתכן למקום בטוח לנוח."],["1","הפעם אני הולכת ראשונה."]])
 func boss_meet(b):
 	if locked():return
 	world.path=[]
@@ -949,7 +1024,7 @@ func boss_meet(b):
 	var t=DB.place_tier(S.map)
 	var lines=DB.STORY["pre%d"%b.id].duplicate()
 	if t>=2:
-		lines.append(["lily","הנשק מהחותם יגיע ל%s. הנפח יוכל להכין את השניים האחרים."%DB.SIS[int(S.lead)]])
+		lines.append(["lily","הנשק מהחותם יגיע ל%s. הנפח יוכל להכין את האחרים."%DB.SIS[int(S.lead)]])
 		if difficulty()>0:
 			var weakness=DB.EL_NAME[DB.BOSS[b.id][1]]+(" בתזמון טוב" if difficulty()==2 and t>=4 else "")
 			lines.append(["1","כשהשומר טוען מתקפה, נשתמש בכוח %s או נפגע פעמיים בתזמון מושלם. אם לא נספיק, אחת מאיתנו תוכל להגן על כולן."%weakness])
@@ -959,7 +1034,7 @@ func boss_meet(b):
 func keeper_weapons(t:int)->Array:
 	var gear=[]
 	var set_=DB.TIER[t+1]
-	for i in 3:
+	for i in joined():
 		if t>=2 and i!=int(S.lead):continue
 		if not has_gear(i,set_,5):gear.append([i,set_,5])
 	return gear
@@ -974,14 +1049,14 @@ func boss_calmed(b:int):
 	if world.flag("boss"):return
 	world.set_flag("boss")
 	S.seals=int(S.seals)+1
-	for h in S.party:h.pts=int(h.pts)+1
+	for i in joined():S.party[i].pts=int(S.party[i].pts)+1
 	var t=DB.place_tier(S.map)
 	# Save the unlock and the items together, even when the dialogue is interrupted.
 	var rows=grant({"b6":150+90*t,"b5":1},keeper_weapons(t))
 	store()
 	world.open(S.map,"",Vector2(S.at[0],S.at[1]))
 	sound("victory")
-	speak("post%d"%b,func():show_found("חותם כוכב %d מתוך 9"%int(S.seals),rows,func():
+	say(DB.STORY["post%d"%b].duplicate()+(preload("res://src/realm/tales_book.gd").FAREWELL.filter(func(q):return int(q[0]) in joined()) if b==8 else []),func():show_found("חותם כוכב %d מתוך 9"%int(S.seals),rows,func():
 		if b==8:travel("bedroom","")))
 func note_foe(k:int):
 	S.kind[str(k)]=int(S.kind.get(str(k),0))+1
@@ -1012,6 +1087,8 @@ func restore()->bool:
 		toast("השמירה האחרונה נפגמה. המסע שוחזר מהגיבוי הקודם.")
 	for k in d:S[k]=d[k]
 	for k in ["coins","seals","lead","fights"]:S[k]=int(S[k])
+	S.joined=joined()
+	S.team=team()
 	for i in S.calm.keys():if S.calm[i]<S.time:S.calm.erase(i)
 	return true
 func load_conf():

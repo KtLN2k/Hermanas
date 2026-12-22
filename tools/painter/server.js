@@ -7,7 +7,7 @@ http.createServer((q,r)=>{
   const u=new URL(q.url,'http://localhost'),p=decodeURIComponent(u.pathname);
   if(q.method==='POST'&&p.startsWith('/save/')){
     const rel=p.slice(6);
-    if(!/^(art\/world|art\/ui|art\/realm\/(?:map|arena|furn|ui|rig)|tools\/painter\/out)\/[\w\-]+\.(png|json|webp)$/.test(rel)){r.writeHead(403);return r.end('no');}
+    if(!/^(art\/world|art\/ui|art\/realm\/(?:map|arena|furn|ui|rig|sis)|tools\/painter\/out)\/[\w\-]+\.(png|json|webp)$/.test(rel)){r.writeHead(403);return r.end('no');}
     const f=safe(proj,rel),b=[];q.on('data',c=>b.push(c));q.on('end',()=>{fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,Buffer.concat(b));r.end('ok');});return;
   }
   const f=p.startsWith('/art/')||p.startsWith('/data/')?safe(proj,p):p==='/kinds.js'?path.join(proj,'tools/realm/kinds.js'):safe(root,p==='/'?'index.html':p);

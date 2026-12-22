@@ -5,8 +5,9 @@ const rng=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.i
 function spline(p,closed){const n=p.length,o=[];const g=i=>closed?p[(i+n)%n]:p[Math.max(0,Math.min(n-1,i))];for(let i=0;i<(closed?n:n-1);i++){const a=g(i-1),b=g(i),c=g(i+1),d=g(i+2);const m=Math.max(4,Math.ceil(Math.hypot(c[0]-b[0],c[1]-b[1])/16));for(let k=0;k<m;k++){const t=k/m,t2=t*t,t3=t2*t;o.push([0,1].map(j=>Math.round((.5*((2*b[j])+(-a[j]+c[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t2+(-a[j]+3*b[j]-3*c[j]+d[j])*t3))*10)/10));}}if(!closed)o.push(p[n-1]);return o;}
 const inside=(p,x,y)=>{let r=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i][1]>y)!==(p[j][1]>y)&&x<(p[j][0]-p[i][0])*(y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])r=!r;return r;};
 const dist=(p,x,y,closed)=>{let m=1e9;for(let i=closed?0:1;i<p.length;i++){const a=p[(i-1+p.length)%p.length],b=p[i],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1)));m=Math.min(m,Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t));}return m;};
-const index={};
-for(const [id,m] of Object.entries(L)){
+const only=process.argv[2]?process.argv[2].split(","):null;                     // node build.js meadow,abbey — only these maps
+const index=only?JSON.parse(fs.readFileSync(path.join(__dirname,"index.json"))):{};
+for(const [id,m] of Object.entries(L)){if(only&&!only.includes(id))continue;
  let seed=0;for(const c of id)seed=seed*31+c.charCodeAt(0)|0;const R=rng(seed),W=Math.ceil(m.w/C),H=Math.ceil(m.h/C);
  const paths=(m.path||[]).map(p=>({w:p[0],p:spline(p.slice(1))})),rivers=(m.river||[]).map(p=>({w:p[0],p:spline(p.slice(1))}));
  const ponds=(m.pond||[]).map(([x,y,a,b])=>spline(Array.from({length:10},(_,i)=>{const t=i/10*6.2832,k=.86+R()*.26;return[x+Math.cos(t)*a*k,y+Math.sin(t)*b*k];}),true));

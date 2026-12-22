@@ -1,6 +1,9 @@
 extends SceneTree
 ## Walks the whole kingdom without a screen: every map, door, chest, shop, power and fight.
 const DB=preload("res://src/realm/db.gd")
+const Trail=preload("res://src/realm/trail.gd")
+const Tales=preload("res://src/realm/tales.gd")
+const DENS=["meadow","abbey","citadel","kiln","grotto"]
 var g
 var bad=[]
 func check(ok,what:String):
@@ -20,7 +23,7 @@ func quiet():
 			g.scr.close()
 			if a[1].is_valid():a[1].call()
 		elif g.mode=="field" and not g.locked():return
-		elif g.scr.name=="finale":g.scr.close()
+		elif g.scr.name in ["finale","drawing","tower","camp"]:g.scr.close()
 # Use real inventory, chest rolls and vendor prices. Skip travel time between
 # the field, a free healing stop and the shops. No injected gear or gold.
 func collect_boxes():
@@ -50,10 +53,11 @@ func outfit(t:int):
 	equip()
 	# Prioritise weapons, then armour within budget. Keep some money for supplies.
 	for slot in [5,1,2]:
-		for i in 3:
+		for i in g.team():
 			var e=g.S.party[i].eq[slot]
 			if DB.tier_of(e[0])>=t:continue
 			g.scr.open("shop","smith" if slot==5 else "market")
+			g.scr.who=i
 			for q in g.scr.wares():
 				if q.k=="gear" and q.slot==slot and q.who==i and q.set==DB.TIER[t] and q.price+100<g.S.coins:
 					g.scr.buy(q)
@@ -61,6 +65,171 @@ func outfit(t:int):
 			g.scr.close()
 			equip()
 	check(g.S.coins>=0,"no debt")
+func fight_through():
+	await wait(1.2)
+	for k in 6000:
+		if g.mode=="field" and not g.busy:break
+		await process_frame
+	await quiet()
+## Plays the five steps of a region's chapter through the same doors a player uses.
+func chapter(region:String)->int:
+	var lost=0
+	if g.S.map!=region:g.arrive(region,"")
+	await quiet()
+	check(Trail.step(g,region)==0 and not Trail.lair_open(g,region),"the lair of %s waits for its chapter"%region)
+	var lair=g.world.spots.filter(func(q):return q.kind=="lair")[0]
+	g.world.enter(lair)
+	check(not g.busy and g.S.map==region,"a closed lair keeps the sisters outside in "+region)
+	for turn in 40:
+		var n=Trail.step(g,region)
+		if n==Trail.DONE:break
+		if g.S.map!=region:g.arrive(region,"")
+		await quiet()
+		if g.S.map!=region:
+			print("   a lost fight in %s, awake again in %s"%[region,g.S.map])
+			continue
+		check(not Trail.target(g).is_empty(),"the arrow knows step %d of %s"%[n,region])
+		if int(g.S.bag.get("b0",0))<3:shop_item("potion","b0",3)
+		match n:
+			0,3:
+				var guide=Trail.BOOK[region].guide
+				if guide.begins_with("npc/"):g.chat(int(guide.substr(4)))
+				else:g.use(g.world.spots.filter(func(q):return q.get("role","")=="guide")[0])
+			1:
+				var pages=g.world.spots.filter(func(q):return q.get("role","")=="page")
+				check(pages.size()==3-Trail.count(g,region,"page"),"every missing page lies in "+region)
+				for q in pages:check(not g.world.route(g.world.here(),q.p).is_empty(),"way to a page in "+region)
+				g.use(pages[0])
+			2:
+				var packs=g.world.foes.filter(func(q):return q.has_meta("trail"))
+				check(not packs.is_empty(),"a pack to soothe in "+region)
+				g.encounter(packs[0],0)
+				await fight_through()
+				g.heal_all()
+			4:
+				check(g.world.elite!=null,"the leader waits in "+region)
+				g.heal_all()
+				Trail.face(g)
+				for k in 900:
+					await process_frame
+					if g.talk.size()>0:g.next_line()
+					if g.mode=="fight":break
+				check(g.mode=="fight" and g.fight.spec.has("elite"),"leader fight started in "+region)
+				await fight_through()
+				if Trail.step(g,region)==4:lost+=1
+				g.heal_all()
+		await quiet()
+	check(Trail.lair_open(g,region),"the chapter of %s ends with an open lair"%region)
+	check(Trail.count(g,region,"page")==3,"three pages from "+region)
+	return lost
+## Avia alone, step by step, through the same doors a player uses.
+func opening():
+	var lost=0
+	check(g.joined()==[2] and g.team()==[2] and g.S.map=="meadow","the journey begins with Avia alone in the meadow, not in "+g.S.map)
+	for turn in 60:
+		var n=Tales.opening(g)
+		if n==0:break
+		await quiet()
+		n=Tales.opening(g)
+		if n==0:break
+		var map=Tales.Book.OPEN_MAP[n]
+		if g.S.map!=map:
+			check(not Tales.target(g).is_empty(),"the arrow leaves %s at step %d"%[g.S.map,n])
+			check(g.scr.way_step(g.S.map,map)!=null,"a way from %s to %s"%[g.S.map,map])
+			g.arrive(map,g.S.map)
+			g.greet()
+			await quiet()
+			continue
+		var aim=g.scr.way_goal()
+		check(aim.size()==2,"the arrow knows step %d of the opening"%n)
+		if aim.size()==2 and aim[1]!=null:check(not g.world.route(g.world.here(),aim[1]).is_empty(),"a way to step %d of the opening"%n)
+		match n:
+			1,5,6,7:
+				var at=g.world.spots.filter(func(q):return q.kind=="tale")
+				check(at.size()==1,"one thing to touch at step %d"%n)
+				g.use(at[0])
+			2:g.encounter(g.world.foes.filter(func(q):return q.has_meta("open"))[0],1)
+			3:g.arrive("village","meadow");g.greet()
+			4:g.chat(6)
+		for k in 900:
+			await process_frame
+			if g.talk.size()>0:g.next_line()
+			elif g.mode=="fight":break
+			elif g.popup.size()>0 or not g.locked():break
+		if g.mode=="fight":
+			var before=int(g.S.fights)
+			await fight_through()
+			if int(g.S.fights)==before:lost+=1
+			g.heal_all()
+			for i in g.joined():for b in DB.BRANCH[i]:for k in b[1]:if g.learn_block(i,k)=="":g.learn(i,k)
+	await quiet()
+	check(Tales.opening(g)==0 and g.joined().size()==3 and g.team().size()==3,"three sisters stand together at the end of the opening, at step %d"%Tales.opening(g))
+	print("opening done  level %d  lost %d  coins %d"%[int(g.S.party[2].lv),lost,int(g.S.coins)])
+## Every personal story that can be told now.
+func stories():
+	for turn in 80:
+		var keys=Tales.TALES.keys().filter(func(k):return Tales.state(g,k)==1 or Tales.ready(g,k))
+		if keys.is_empty():return
+		var key=keys[0]
+		var q=Tales.TALES[key]
+		var den=q.get("den","")
+		var place=den if Tales.state(g,key)==1 and den!="" else q.region
+		if g.S.map!=place:
+			if place==den:
+				g.arrive(q.region,"")
+				await quiet()
+				check(g.world.spots.any(func(s):return s.get("to","")==den),"the way into %s is open"%den)
+			g.arrive(place,q.region)
+			await quiet()
+		if place==den:
+			await collect_boxes()
+			for l in 2:g.world.set_flag("lever%d"%l)
+			g.world.set_flag("gate")
+			g.arrive(den,"")
+			await quiet()
+			await collect_boxes()
+			check(g.world.tale_boss!=null,"the leader waits in "+den)
+			if g.world.tale_boss==null:return
+			check(not g.world.route(g.world.here(),g.world.tale_boss.position).is_empty(),"a way to the leader of "+den)
+			if int(g.S.bag.get("b0",0))<4:shop_item("potion","b0",4)
+			g.heal_all()
+			Tales.face(g,key)
+			for k in 900:
+				await process_frame
+				if g.talk.size()>0:g.next_line()
+				if g.mode=="fight":break
+			check(g.mode=="fight","the fight of "+key)
+			await fight_through()
+			g.heal_all()
+			print("   story %s  %s  team %s  turns %d"%[key,"told" if Tales.state(g,key)==2 else "lost",g.team(),g.fight.turn_count])
+			if g.scr.name=="sisters":g.scr.close()
+			continue
+		Tales.follow(g,key)
+		var aim=Tales.target(g)
+		check(aim.size()==2 and aim[1]!=null,"the arrow knows "+key)
+		var at=g.world.spots.filter(func(s):return s.get("key","")==key)
+		if Tales.waits(g,key):               # the second book: the leader stands in the open
+			check(g.world.tale_boss!=null and not g.world.route(g.world.here(),g.world.tale_boss.position).is_empty(),"a way to the leader of "+key)
+			if int(g.S.bag.get("b0",0))<4:shop_item("potion","b0",4)
+			g.heal_all()
+			Tales.face(g,key)
+			for k in 900:
+				await process_frame
+				if g.talk.size()>0:g.next_line()
+				if g.mode=="fight":break
+			check(g.mode=="fight","the fight of "+key)
+			var low=1.0
+			await fight_through()
+			for h in g.team():low=minf(low,g.S.party[h].hp/g.stats(h).hp)
+			g.heal_all()
+			await quiet()
+			print("   story %s  %s  level %d  turns %d  lowest at the end %d"%[key,"told" if Tales.state(g,key)==2 else "lost",int(g.S.party[0].lv),g.fight.turn_count,int(low*100)])
+			continue
+		check(not at.is_empty(),"something to touch for "+key)
+		if at.is_empty():return
+		check(not g.world.route(g.world.here(),at[0].p).is_empty(),"a way to "+key)
+		g.use(at[0])
+		await quiet()
 func run():
 	g=load("res://scenes/Realm.tscn").instantiate()
 	g.save_path="user://realm_test.json"
@@ -70,19 +239,27 @@ func run():
 	g.start(false)
 	await wait(1.2)
 	await quiet()
-	check(g.S.map=="village","the story leads to the village, not "+g.S.map)
+	seed(77)
+	if DisplayServer.get_name()=="headless":g.ui.hide()
+	await opening()
+	g.ui.show()
+	g.S.joined=[0,1,2,3,4,5,6]
+	g.S.team=[0,1,2,3]
+	g.arrive("village","")
+	await quiet()
 	# every picture and every effect the game may ask for
-	for i in 3:
+	for i in DB.HEROES:
 		for k in 12:
-			for f in 3:check(ResourceLoader.exists("res://art/realm/fx/s%d_%d_%d.webp"%[i,k,f]),"fx %d %d"%[i,k])
+			check(DB.TRICK_NAME!=null and DB.SKILL[i][k].size()==9,"power %d %d"%[i,k])
+			for f in (3 if i<3 else 0):check(ResourceLoader.exists("res://art/realm/fx/s%d_%d_%d.webp"%[i,k,f]),"fx %d %d"%[i,k])
 			check(ResourceLoader.exists("res://art/realm/skill/%d_%d.webp"%[i,k]),"skill")
 		for s in 10:for k in 6:check(ResourceLoader.exists(DB.gear_icon(i,k,s)),"gear")
 	for id in DB.ITEM:check(ResourceLoader.exists(DB.item_icon(id)),"item "+id)
 	for k in DB.STORY:for r in DB.STORY[k]:
 		if r[0].length()>1:check(ResourceLoader.exists(DB.portrait(r[0])),"portrait "+r[0])
 	# every window paints
-	for n in ["bag","hero","tree","map","travel","journal","board","hall","words","menu","controls","finale"]:
-		for tb in (4 if n=="journal" else 3):
+	for n in ["bag","sisters","hero","tree","map","travel","journal","board","hall","words","menu","controls","finale"]:
+		for tb in (6 if n=="journal" else 3):
 			g.scr.open(n)
 			g.scr.go(tb)
 			await wait(.3)
@@ -135,6 +312,22 @@ func run():
 	g.chat(16)
 	await quiet()
 	check(int(g.S.quests.cat)==-1 and g.world.cat.get_meta("mode")=="home","the cat is home")
+	# errands that continue others stay hidden until the first one is done
+	check(not DB.quest_open("blanket",{"quests":{},"seals":9}) and DB.quest_open("blanket",{"quests":{"cat":-1},"seals":9}),"an errand waits for the one before it")
+	for k in DB.QUEST:
+		var q=DB.QUEST[k]
+		check(q.size()<11 or DB.QUEST.has(q[10]),"errand before "+k)
+		check(q[3]!="meet" or DB.MEET.has(k),"words for "+k)
+		for d in q[7]:check(DB.ITEM.has(d),"gift of "+k)
+	for k in DB.PIN:check(DB.REGION_NAME.has(k),"the map knows the name of "+k)
+	for f in DB.FOE.size():check(ResourceLoader.exists("res://art/realm/foe/%d.webp"%f),"creature %d"%f)
+	for reg in DB.MORE:
+		var land=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%reg))
+		check(land.foes.size()>0,"creatures in "+reg)
+	for reg in Trail.BOOK:
+		var b=Trail.BOOK[reg]
+		for scene in ["open","found","back","pre","post"]:for row in b[scene]:
+			check(row[0].length()==1 or ResourceLoader.exists(DB.portrait(row[0])),"speaker %s in %s"%[row[0],reg])
 	# a lost fight wakes the sisters in a safe place
 	g.S.rest=["village",1700,1480]
 	g.arrive("grove","")
@@ -143,8 +336,9 @@ func run():
 	await quiet()
 	check(g.S.map=="village","after losing they wake in the village, not "+g.S.map)
 	# every map: stand at each door, chest and person
-	for id in DB.REGION+["village","home","bakery","smithy","observatory","inn","potions","market","hall","bedroom"]+DB.REGION.map(func(r):return "lair_"+r):
+	for id in DB.REGION+["village","home","bakery","smithy","observatory","inn","potions","market","hall","bedroom"]+DENS+DB.REGION.map(func(r):return "lair_"+r):
 		g.S.seals=9
+		if id in DENS:g.S.flags[id+":gate"]=1
 		g.arrive(id,"")
 		await process_frame
 		var w=g.world
@@ -159,6 +353,11 @@ func run():
 			for s in g.world.spots:if s.get("to","")==id:check(g.world.here().distance_to(s.p)<190,"arriving beside the way back %s>%s %d"%[id,e.to,g.world.here().distance_to(s.p)])
 			g.arrive(id,"")
 			await process_frame
+	for key in Tales.TALES:
+		var q=Tales.TALES[key]
+		for scene in ["open","found","end","pre","post"]:for row in q.get(scene,[]):
+			check(row[0].length()==1 or ResourceLoader.exists(DB.portrait(row[0])),"speaker %s in %s"%[row[0],key])
+		for d in q.get("gift",{}):check(DB.ITEM.has(d),"gift of "+key)
 	print("maps done")
 	# A complete run on the default difficulty, independent of local settings.
 	# Window coverage is complete. Keep the clock running without painting
@@ -175,6 +374,7 @@ func run():
 	g.S=g.fresh()
 	g.heal_all()
 	g.S.flags["intro"]=1
+	g.S.quests={"cat":-1}
 	for t in 9:
 		var region=DB.REGION[t]
 		g.S.flags["met:"+region]=1
@@ -183,12 +383,12 @@ func run():
 		await quiet()
 		await collect_boxes()
 		outfit(t)
-		for n in 9:
+		for n in 11:
 			if g.S.map!=region:g.arrive(region,"")
 			if g.world.foes.is_empty():
 				g.arrive("lair_"+region,"")
 			if g.world.foes.is_empty():break
-			for i in 3:
+			for i in g.joined():
 				for b in DB.BRANCH[i]:for k in b[1]:if g.learn_block(i,k)=="":g.learn(i,k)
 			g.encounter(g.world.foes[0],0)
 			var before=int(g.S.fights)
@@ -204,12 +404,15 @@ func run():
 			if int(g.S.fights)==before:deaths+=1
 			fights+=1
 			# The hall offers free healing. Visit when a sister is low.
-			for i in 3:
+			for i in g.team():
 				if g.S.party[i].hp<g.stats(i).hp*.45:
 					g.heal_all()
 					break
 			if int(g.S.bag.get("b0",0))<3:shop_item("potion","b0",3)
 			equip()
+		var before_chapter=int(g.S.party[0].lv)
+		var stumbles=await chapter(region)
+		print("   chapter of %s  level %d to %d  leader beat them %d times"%[region,before_chapter,int(g.S.party[0].lv),stumbles])
 		g.heal_all()
 		g.arrive("lair_"+region,"")
 		await quiet()
@@ -247,7 +450,26 @@ func run():
 		check(int(g.S.seals)==t+1,"seal %d"%(t+1))
 		equip()
 		deaths=0
+		await stories()
+		# With friends about, somebody else joins the two eldest every chapter.
+		var pals=g.joined().filter(func(i):return i>1)
+		if pals.size()>1:g.set_team([0,1,pals[t%pals.size()],pals[(t+1)%pals.size()]])
 	check(int(g.S.seals)==9,"nine seals")
+	check(g.joined().size()==7,"all seven are together: %s"%[g.joined()])
+	for k in Tales.TALES:check(Tales.state(g,k)==2,"the story %s is told"%k)
+	# the tower, as far as the company of the end of the story can climb it
+	const Tower=preload("res://src/realm/tower.gd")
+	g.scr.close()
+	for n in range(1,Tower.TOP+1):
+		g.heal_all()
+		Tower.climb(g,n)
+		await fight_through()
+		if g.scr.name!="":g.scr.close()
+		print("   floor %d  %s  turns %d"%[n,"won" if Tower.best(g)==n else "lost",g.fight.turn_count])
+		if Tower.best(g)<n:break
+	print("the tower was climbed to floor %d, level %d"%[Tower.best(g),int(g.S.party[0].lv)])
+	check(Tower.best(g)>=18,"the end of the story is enough for eighteen floors")
+	check(int(g.S.flags.get("dudu",0))>=2,"Dudido grew braver")
 	await quiet()
 	g.store()
 	var saved=JSON.stringify(JSON.parse_string(JSON.stringify(g.S)))

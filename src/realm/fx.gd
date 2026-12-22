@@ -2,6 +2,7 @@ extends Node2D
 ## Plays one effect sheet and leaves. Options: cols, rows, size, speed, flip, turn, loops, hold, tint, foot (stands on the floor).
 const K=preload("res://src/realm/kit.gd")
 signal over
+static var paper                # the theatre that shows effects as scraps of paper
 var tex
 var cols=4
 var rows=4
@@ -22,6 +23,7 @@ static func play(parent:Node,file:String,at:Vector2,o:={})->Node2D:
 	for k in o:f.set(k,o[k])
 	f.count=f.cols*f.rows
 	parent.add_child(f)
+	if is_instance_valid(paper):paper.effect(f,file,f.size,f.fps,f.loops)
 	return f
 func _process(dt):
 	t+=dt*fps

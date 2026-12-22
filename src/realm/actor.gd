@@ -2,10 +2,19 @@ extends Node2D
 ## A villager, a creature or a guardian: one painted picture turned into a soft puppet that steps, breathes,
 ## turns round like paper, talks, gathers itself and strikes. Some also have a full walking sheet.
 const K=preload("res://src/realm/kit.gd")
-const WALKS=["npc_2","npc_4","npc_6","npc_11","foe_1","foe_4","foe_12","boss_1"]
+const WALKS=["npc_2","npc_4","npc_6","npc_11","foe_1","foe_4","foe_12","foe_17","foe_20","foe_28","foe_33","foe_36","foe_44","boss_1"]
 const ROW={"S":0,"E":1,"N":2,"W":3}
 # where the legs start, where the head ends, and the tail (x, y, side) on each picture, as fractions
 const SHAPE={"npc":[.8,.36,null],"pet":[.82,.52,[.22,.78]],"foe":[.8,.45,null],"boss":[.82,.42,null]}
+## How each body moves. A second-family creature (16-31) shares the body of the one it was painted from.
+## legs: how many legs swing, from which height; wave: a body that ripples; flap: wings and where they hang.
+const PLAN={
+"foe_0":{"ooze":1},"foe_2":{"waddle":1,"arms":1},"foe_3":{"legs":3,"hip":.66,"heavy":1},"foe_4":{"back":[.5,.52]},
+"foe_5":{"flap":.15},"foe_6":{"legs":5,"hip":.76,"back":[.5,.5]},"foe_7":{"legs":5,"hip":.86,"wool":1},
+"foe_8":{"legs":3,"hip":.88,"bite":1},"foe_9":{"wave":.055,"hem":1},"foe_10":{"legs":7,"hip":.62,"quick":1},
+"foe_11":{"wave":.03,"back":[.46,.5]},"foe_13":{"legs":5,"hip":.66},"foe_14":{"legs":4,"hip":.78,"heavy":1},
+"foe_15":{"legs":4,"hip":.7},"boss_0":{"legs":3,"hip":.74,"heavy":1},"boss_2":{"wave":.022},"boss_3":{"legs":5,"hip":.72,"quick":1},
+"boss_4":{"flap":.085},"boss_5":{"wave":.016},"boss_6":{"back":[.52,.5]},"boss_7":{"leaves":1},"boss_8":{"legs":4,"hip":.72}}
 const TAIL={"foe_4":[.3,.8],"foe_6":[.25,.72],"foe_11":[.15,.62],"foe_12":[.38,.68],"foe_15":[.2,.75],"foe_9":[.12,.75]}
 const WINGS=["foe_4","foe_5","foe_6","foe_11","boss_2","boss_6"]
 var kind="npc"
@@ -23,8 +32,8 @@ var walking=false
 var motion=0.0
 var row_shown=""
 var row_turn=0.0
-const COLS=8
-const ROWS=10
+const COLS=12
+const ROWS=12
 static var uv=PackedVector2Array()
 static var ids=PackedInt32Array()
 var pts=PackedVector2Array()
@@ -42,9 +51,10 @@ var tilt=0.0
 var shape
 var tail
 var wings=false
+var plan={}
 class Body extends Node2D:
 	var a
-	func _draw():a.paint(self)
+	pass
 func setup(k:String,n:int,s:float,g:="stand"):
 	kind=k
 	id=n
@@ -54,8 +64,11 @@ func setup(k:String,n:int,s:float,g:="stand"):
 	tex=K.pic("%s/%d.webp"%[k,n])
 	if "%s_%d"%[k,n] in WALKS:walk=K.pic("walk/%s_%d.webp"%[k,n])
 	shape=SHAPE.get(k,SHAPE.npc)
-	tail=TAIL.get("%s_%d"%[k,n],shape[2])
-	wings="%s_%d"%[k,n] in WINGS
+	var body_of="%s_%d"%[k,n%16 if k=="foe" else n]
+	tail=TAIL.get(body_of,shape[2])
+	plan=PLAN.get(body_of,{})
+	wings=body_of in WINGS and not plan.has("flap") and not plan.has("back")
+	if plan.has("legs") and gait=="hop":gait="trot"
 	# Same topology for every villager and creature. Only positions change.
 	if uv.is_empty():
 		for y in ROWS+1:
@@ -97,15 +110,11 @@ func _process(dt):
 	elif gait=="hop":
 		var crest=sin(step*(9.0 if kind=="pet" else 7.0))
 		air=motion*crest*crest*(14.0 if kind=="pet" else 22.0)
+	elif gait=="trot":air=motion*absf(sin(step*9.0))*6.0
 	elif gait!="jump":air=0
 	if clip!="" and ct>[1.6,1.3,.7,.4,1.0,99.0,2.2][["talk","happy","attack","hit","cast","sleep","look"].find(clip)]:clip=""
-	# Keep clocks in sync outside the camera, skip rebuilding invisible meshes.
-	var x=get_global_transform_with_canvas()
-	var margin=maxf(360,tex.get_size().length()*scale_to)
-	if not get_viewport_rect().grow(margin*maxf(x.x.length(),x.y.length())+air).has_point(x.origin):return
-	body.queue_redraw()
-	queue_redraw()
-func _draw():
+	# Nothing is painted here: the paper theatre reads this creature and shows it.
+func _unused_shadow():
 	var w=(118 if kind!="boss" else 210)*scale_to/.44*.62
 	if kind=="pet":w*=.7
 	var s=1.0-clampf(air/160.0,0,.5)
@@ -163,6 +172,29 @@ func puppet(b):
 	var swish=sin(clock*(3.2 if kind=="pet" else 2.2)+id)*(.16 if kind=="pet" else .08)
 	swish*=1+.8*motion
 	var flap=sin(clock*11+id)*.05 if wings else 0.0
+	# --- the body plan, worked out once and used by every point of the mesh
+	var legs_n=float(plan.get("legs",0))
+	var hip=float(plan.get("hip",.8))
+	var heavy=plan.has("heavy")
+	var beat=step*(15.0 if plan.has("quick") else 6.5 if heavy else 10.0)
+	var stride=motion*(.085 if heavy else .07 if not plan.has("quick") else .05)
+	var wave=float(plan.get("wave",0.0))*(1.0+.9*motion)
+	var hem=plan.has("hem")
+	var beatwing=float(plan.get("flap",0.0))*sin(clock*(8.5 if kind=="foe" else 4.2)+id)
+	var back=plan.get("back")
+	var lift=sin(clock*(7.0 if gait=="fly" else 3.0+4.0*motion)+id)*(.3 if gait=="fly" else .1+.12*motion)
+	var tip=sin(step*9.0)*.13*motion+sin(clock*1.6+id)*.02 if plan.has("waddle") else 0.0
+	var jaw=0.0
+	if plan.has("bite"):
+		jaw=.05+.05*sin(clock*2.4+id)+.12*motion*absf(sin(step*9.0))
+		if clip=="attack":jaw=.34*absf(sin(ct/.7*PI*2))
+	if plan.has("ooze"):
+		squash+=sin(step*14.0)*.13*motion+sin(clock*2.6+id)*.03
+		br*=.4
+	if heavy:
+		lean+=sin(beat)*.035*motion
+		hop+=absf(sin(beat))*.015*motion
+	if legs_n>0:hop+=absf(sin(beat))*.012*motion
 	for y in ROWS+1:
 		for x in COLS+1:
 			var index=y*(COLS+1)+x
@@ -182,6 +214,39 @@ func puppet(b):
 				r=r.rotated(a)
 				px=c.x+r.x
 				py=c.y+r.y
+			if legs_n>0 and v>hip:                               # neighbouring legs swing in turn
+				var k=(v-hip)/(1.0-hip)
+				var s=sin(u*PI*legs_n)
+				px+=sin(beat)*s*stride*k
+				py-=maxf(0,cos(beat)*s)*stride*.75*k
+			if wave>0:                                           # a ripple runs down snakes, ghosts and waves
+				var k=v*v if hem else clampf((v-.12)*1.4,0,1)*(1.15-v)*1.5
+				px+=sin(v*(8.0 if hem else 7.0)-clock*(3.4+2.6*motion)+id)*wave*k
+			if beatwing!=0.0:                                    # wings on both sides
+				var e=clampf((absf(u-.5)-.14)/.34,0,1)
+				py-=beatwing*e*e*2.0
+				px*=1.0-absf(beatwing)*e*.5
+			if back!=null and v<back[1]+.06 and u<back[0]+.06:   # folded wings on the back
+				var c=Vector2(back[0]-.5,back[1])
+				var k=clampf((back[0]+.06-u)/.22,0,1)*clampf((back[1]+.06-v)/.18,0,1)
+				var r=(Vector2(px,py)-c).rotated(lift*k)
+				px=c.x+r.x
+				py=c.y+r.y
+			if jaw>0 and v<.62:                                  # the cover opens on its hinge
+				var c=Vector2(-.38,.6)
+				var r=(Vector2(px,py)-c).rotated(-jaw*clampf((.62-v)/.12,0,1))
+				px=c.x+r.x
+				py=c.y+r.y
+			if tip!=0.0:                                         # rocks from side to side on its base
+				var r=(Vector2(px,py)-Vector2(0,1)).rotated(tip)
+				px=r.x
+				py=1.0+r.y
+				if absf(u-.5)>.26:py+=sin(clock*3.0+u*5.0)*.022
+			if plan.has("leaves"):px+=sin(clock*1.3+v*5.0+u*3.0)*.014*(1.0-v)
+			if plan.has("wool"):
+				px+=sin(clock*2.2+v*7.0)*.008
+				py+=sin(clock*2.0+u*8.0)*.007
+			if plan.has("ooze"):px+=sin(v*6.0+clock*3.1)*.018*(1.0-v)
 			if motion>0 and gait=="step" and v>legs:            # two legs step in turn
 				var k=motion*(v-legs)/(1-legs)
 				var side=1.0 if u<.5 else -1.0

@@ -1,9 +1,12 @@
 extends RefCounted
 ## The travelling clothes live in joint space, so the original armour pieces
-## can replace them independently on the same animated skeleton.
-const KNIT=[Color("#ffda85"),Color("#f099be"),Color("#e96b67")]
-const TRIM=[Color("#b5583d"),Color("#945184"),Color("#a23448")]
-const DENIM=[Color("#42588a"),Color("#584875"),Color("#35606c")]
+## can replace them independently on the same animated skeleton. They are the
+## clothes of the walking pictures: a white vest and striped trousers for Abigail,
+## the unicorn shirt for Arbel, the umbrella shirt for Avia.
+const KNIT=[Color("#fdf8ef"),Color("#fbd0ee"),Color("#e8305c")]
+const TRIM=[Color("#d8cdbd"),Color("#f0a9d8"),Color("#b81f45")]
+const DENIM=[Color("#efe8dc"),Color("#fb77b9"),Color("#fbeadc")]
+const SHOE=[Color("#ece4d8"),Color("#ef6db0"),Color("#f3dccb")]
 const LINING=Color("#fff2d7")
 const INK=Color("#422b49")
 
@@ -36,25 +39,33 @@ static func tunic(d,w:Transform2D,base:Vector2,axis:Vector2):
 		seam(d,Vector2(-7,-24),Vector2(7,-24),7,trim)
 		seam(d,Vector2(-7,-26),Vector2(7,-26),6,cloth.lightened(.16))
 		return
-	var pin=Vector2(d.sn*10,-16)
-	if i==0:
-		var star=PackedVector2Array()
-		for k in 10:star.append(pin+Vector2.UP.rotated(k*PI/5)*(7.0 if k%2==0 else 3.3))
-		d.pen.draw_colored_polygon(star,trim*d.light)
-		d.pen.draw_circle(pin,1.7,LINING*d.light)
-	elif i==1:
-		for side in [-1,1]:seam(d,pin+Vector2(3*side,-2),pin+Vector2(0,2),3.5,LINING)
-	else:
-		d.pen.draw_circle(pin,6,LINING*d.light,true,-1,true)
-		d.pen.draw_circle(pin+Vector2(3,-2),5,cloth*d.light,true,-1,true)
-	seam(d,Vector2(-8,-1),Vector2(8,-1),1.4,trim)
+	var pin=Vector2(d.sn*10,-15)
+	if i==0:                          # three wooden buttons
+		for y in [-21,-14,-7]:
+			d.pen.draw_circle(pin+Vector2(0,y+15),2.0,INK*d.light,true,-1,true)
+			d.pen.draw_circle(pin+Vector2(0,y+15),1.4,Color("#c9a274")*d.light,true,-1,true)
+	elif i==1:                        # the unicorn
+		seam(d,pin+Vector2(-1,1),pin+Vector2(3,3),4.0,Color.WHITE)
+		seam(d,pin+Vector2(-4,-2),pin+Vector2(-6,0),2.2,Color.WHITE)
+		seam(d,pin+Vector2(-4,-6),pin+Vector2(-5,-9),.9,Color("#f6c453"))
+		var mane=[Color("#ff8fc0"),Color("#ffd166"),Color("#7fcdf0"),Color("#b79bf0")]
+		for k in 4:d.pen.draw_circle(pin+Vector2(-2.5+k*2.1,-5+k*1.5),1.9,mane[k]*d.light,true,-1,true)
+		d.pen.draw_circle(pin+Vector2(-4,-2),.8,INK*d.light,true,-1,true)
+	else:                             # the umbrella and its cloud
+		var top=PackedVector2Array()
+		for k in 9:top.append(pin+Vector2(3,-2)+Vector2.LEFT.rotated(k*PI/8)*6.0)
+		d.pen.draw_colored_polygon(top,LINING*d.light)
+		seam(d,pin+Vector2(3,-2),pin+Vector2(3,5),.8,LINING)
+		seam(d,pin+Vector2(-7,-6),pin+Vector2(-3,-6),1.9,LINING)
 
 static func sleeve(d,w:Transform2D,a:Vector2,b:Vector2,cuff:bool):
 	var size=[1.0,.94,.8][d.who]
+	if d.who==0:                      # bare arms under the vest
+		tube(d,w,a,b,5.6,Color("#f5b184"))
+		return
 	tube(d,w,a,b,6.6*size,KNIT[d.who])
 	if cuff:
 		seam(d,a.lerp(b,.83),b,6.5*size,TRIM[d.who])
-		seam(d,a.lerp(b,.94),b,5.8*size,LINING)
 
 static func hand(d,w:Transform2D,p:Vector2,skin:Color):
 	d.pen.draw_set_transform_matrix(d.frame_x*w)
@@ -67,7 +78,10 @@ static func leggings(d,w:Transform2D,a:Vector2,k:Vector2,f:Vector2):
 	var size=[1.0,.94,.81][d.who]
 	tube(d,w,a,k,8.2*size,DENIM[d.who])
 	tube(d,w,k,f,6.6*size,DENIM[d.who])
-	seam(d,k.lerp(f,.87),f,6.7*size,LINING)
+	if d.who==0:                      # thin grey stripes
+		for q in [[a,k,7.0],[k,f,5.4]]:
+			var side=(q[1]-q[0]).orthogonal().normalized()
+			for z in [-.62,0.0,.62]:d.pen.draw_line(q[0]+side*z*q[2],q[1]+side*z*q[2],Color("#9d958c")*d.light,1.1,true)
 
 static func trainer(d,w:Transform2D,p:Vector2,turn:float):
 	var size=[1.0,.93,.76][d.who]
@@ -76,6 +90,6 @@ static func trainer(d,w:Transform2D,p:Vector2,turn:float):
 	var heel=Vector2(-3*d.sn,6)
 	seam(d,heel,toe,8.3,INK)
 	seam(d,heel,toe,7.3,LINING)
-	seam(d,heel-Vector2(0,3),toe-Vector2(0,3),6.9,TRIM[d.who])
+	seam(d,heel-Vector2(0,3),toe-Vector2(0,3),6.9,SHOE[d.who])
 	if d.cs>-.45:
 		for y in [1,4]:seam(d,Vector2(-3+4*d.sn,y),Vector2(3+4*d.sn,y),.9,LINING)

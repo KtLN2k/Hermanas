@@ -9,7 +9,7 @@ static func number(v,limit:=1.0e12)->bool:
 static func whole(v,limit:=1000000000)->bool:
 	return number(v,limit) and floor(v)==v
 static func location(id)->bool:
-	return id is String and (id in ROOMS or id in DB.REGION or (id.begins_with("lair_") and id.substr(5) in DB.REGION))
+	return id is String and (id in ROOMS or id in DB.REGION or DB.DEN.has(id) or (id.begins_with("lair_") and id.substr(5) in DB.REGION))
 static func position_ok(id,p)->bool:
 	if not location(id) or not p is Array or p.size()!=2:return false
 	var path="res://data/maps/%s.json"%id
@@ -37,17 +37,33 @@ static func sister(h)->bool:
 	for key in h.sk:
 		if not key is String or not key.is_valid_int() or str(int(key))!=key or not whole(int(key),11) or not whole(h.sk[key],DB.MAX_RANK):return false
 	for a in DB.ACC:
-		var item=h.acc.get(a)
+		var item=h.acc.get(a,"")          # the place for a weapon stone came later
 		if not item is String or (item!="" and (not DB.ITEM.has(item) or DB.ITEM[item][2]!=a)):return false
 	return true
+## Who has joined, and which one to four of them walk together, the leader among them.
+static func company(d)->bool:
+	for k in ["joined","team"]:
+		if not d.get(k) is Array or d[k].is_empty():return false
+		for i in d[k].size():
+			if not whole(d[k][i],DB.HEROES-1) or d[k].count(d[k][i])!=1:return false
+	return d.team.size()<=4 and d.team.has(d.lead) and d.team.all(func(i):return d.joined.has(i))
+## A journey from before the friends: the three sisters are together, and four more may still join.
+static func grow(d:Dictionary)->Dictionary:
+	if d.party.size()==3:
+		for i in range(3,DB.HEROES):d.party.append(DB.hero(i))
+		d["joined"]=[0,1,2]
+		d["team"]=[0,1,2]
+	for h in d.party:for a in DB.ACC:if not h.acc.has(a):h.acc[a]=""
+	return d
 static func valid(d)->bool:
 	if not d is Dictionary or d.get("v")!=3 or not d.has("at"):return false
 	# A new v3 journey starts at the bedroom spawn, before the first step.
 	if not (d.get("map")=="bedroom" and d.at==null) and not position_ok(d.get("map"),d.at):return false
-	if not whole(d.get("lead"),2) or not whole(d.get("seals"),9) or not whole(d.get("coins")) or not whole(d.get("fights")):return false
+	if not whole(d.get("lead"),6) or not whole(d.get("seals"),9) or not whole(d.get("coins")) or not whole(d.get("fights")):return false
 	if not number(d.get("time")) or not number(d.get("bond"),1.0) or not number(d.get("saved",0),1.0e10):return false
 	if not whole(d.get("song",0),19) or not number(d.get("sky_time",0)) or not d.get("track_song",false) is bool:return false
-	if not d.get("party") is Array or d.party.size()!=3:return false
+	if not d.get("party") is Array or not d.party.size() in [3,DB.HEROES]:return false
+	if d.party.size()==3 and d.lead>2 or d.party.size()!=3 and not company(d):return false
 	for h in d.party:
 		if not sister(h):return false
 	for k in ["flags","bag","kind","calm","quests"]:
@@ -70,7 +86,7 @@ static func valid(d)->bool:
 	for k in d.fresh:
 		if not k is String or not DB.ITEM.has(k):return false
 	for e in d.gear:
-		if not e is Array or e.size()!=4 or not whole(e[0],2) or not whole(e[1],9) or not whole(e[2],5) or not whole(e[3],DB.MAX_UP):return false
+		if not e is Array or e.size()!=4 or not whole(e[0],d.party.size()-1) or not whole(e[1],9) or not whole(e[2],5) or not whole(e[3],DB.MAX_UP):return false
 	if d.get("rest")!=null:
 		if not d.rest is Array or d.rest.size()!=3 or not position_ok(d.rest[0],[d.rest[1],d.rest[2]]):return false
 	return true
@@ -78,7 +94,7 @@ static func parse(raw:String)->Dictionary:
 	if raw.is_empty() or raw.to_utf8_buffer().size()>MAX_BYTES:return {}
 	var doc=JSON.new()
 	if doc.parse(raw)!=OK or not valid(doc.data):return {}
-	return doc.data
+	return grow(doc.data)
 static func read(path:String)->Dictionary:
 	if not FileAccess.file_exists(path):return {}
 	var f=FileAccess.open(path,FileAccess.READ)

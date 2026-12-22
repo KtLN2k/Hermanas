@@ -5,6 +5,9 @@ const LanternWalk=preload("res://src/realm/lantern_walk.gd")
 const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
+const Trail=preload("res://src/realm/trail.gd")
+const Tales=preload("res://src/realm/tales.gd")
+const Sketch=preload("res://src/realm/sketch.gd")
 const Actor=preload("res://src/realm/actor.gd")
 const FX=preload("res://src/realm/fx.gd")
 const HERO=.84
@@ -34,6 +37,10 @@ var stage
 var top
 var cam
 var dolls=[]
+var night=null             # the light of a dark map, as a picture
+var night_image=null
+var chapter=[]            # what the running chapter put on this map
+var elite=null            # its leader, waiting before the lair
 var trail=[]
 var path=[]
 var goal=null
@@ -76,6 +83,9 @@ var frozen=false
 var camp=[]
 var shadows
 var glance=3.0
+var tales=[]             # people and things that belong to the opening and to personal stories
+var tale_boss=null
+var dudu=null            # the parrot
 func _ready():
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	kinds=JSON.parse_string(FileAccess.get_file_as_string("res://data/kinds.json"))
@@ -94,6 +104,8 @@ func open(name:String,from:="",at=null):
 	target_foe=null
 	g.release_stick()
 	m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%name))
+	m.foes+=DB.MORE.get(name,[])+DB.MORE3.get(name,[])+(DB.MORE4.get(name,[]) if g.S.flags.has("end") else [])
+	chapter=[];elite=null;tales=[];tale_boss=null;dudu=null;night=null;night_image=null
 	spots=[];people=[];doorways=[];cat=null;foes=[];tall=[];lamps=[];levers=[];spikes=[];gate_cells=[];gate=null;boss=null;path=[];goal=null;near=null;focus=null;strike=-1;leap=-1;air=0;reveal=0
 	cols=int(m.w)/cell
 	rows=int(m.h)/cell
@@ -130,6 +142,7 @@ func open(name:String,from:="",at=null):
 				if x>=0 and x<cols and y>=0 and y<rows and solid[y*cols+x]==0:
 					solid[y*cols+x]=1
 					gate_cells.append(y*cols+x)
+	for d in DB.DEN:if DB.DEN[d][2]==name and Tales.den_open(g,d):open_den(d,mats)
 	for i in m.levers.size():
 		var l=m.levers[i]
 		var on=flag("lever%d"%i)
@@ -196,6 +209,8 @@ func open(name:String,from:="",at=null):
 	if float(m.dark)>.05:darkness()
 	pets()
 	Chimes.populate(self)
+	Trail.populate(self)
+	Tales.populate(self)
 	lanterns=null
 	if name=="village":
 		lanterns=LanternWalk.new()
@@ -284,12 +299,23 @@ func darkness():
 	var s=Sprite2D.new()
 	s.centered=false
 	s.texture=ImageTexture.create_from_image(im)
+	night=s.texture
+	night_image=im
 	s.scale=Vector2(q,q)
 	var mul=CanvasItemMaterial.new()
 	mul.blend_mode=CanvasItemMaterial.BLEND_MODE_MUL
 	s.material=mul
 	top.add_child(s)
 	top.move_child(s,0)
+## The way into a hidden place, once somebody has told about it.
+func open_den(d:String,mats:={}):
+	if spots.any(func(s):return s.get("to","")==d):return
+	var q=DB.DEN[d]
+	var at=Vector2(q[3][0],q[3][1])
+	var fresh=not mats.is_empty() or spots.is_empty()
+	var s=add_prop([q[4],at.x,at.y,kinds[q[4]].s,false],mats)
+	if not fresh and not g.conf.reduce:FX.play(top,"act_17",at+Vector2(0,-60),{"size":300})
+	spots.append({"p":at+Vector2(0,16),"r":64,"kind":"exit","to":d,"side":"in","need":0,"text":"","den":s})
 func person(kind:String,n:int,at:Vector2,s:float)->Node2D:
 	var a=Actor.new()
 	a.setup(kind,n,s)
@@ -401,6 +427,12 @@ func dress():
 		d.unarmed=id=="bedroom" and int(g.S.seals)==0
 		d.dress(who,g.looks(who),int(g.S.party[who].eq[5][1]))
 		d.position=trail[i*18] if trail.size()>i*18 else Vector2.ZERO
+		var drawn=Sketch.new()
+		if who<3:
+			d.sketch=drawn
+			d.add_child(drawn)
+			drawn.follow(d)
+		else:drawn.free()
 		stage.add_child(d)
 		dolls.append(d)
 		keep.append_array(d.keys())
@@ -461,8 +493,6 @@ func _process(dt):
 	dt=minf(dt,.05)
 	if m.is_empty() or not visible:return
 	time+=dt
-	for l in lamps:
-		l[0].modulate.a=l[1]*(.86+.14*sin(time*3.1+l[2])+.05*sin(time*11.0+l[2]*3))
 	if dolls.is_empty():return
 	if not g.locked() and not frozen:
 		for a in wild:
@@ -650,7 +680,7 @@ func advance_strike(dt:float):
 		if is_instance_valid(target_foe) and flight>0:
 			var from=d.to_global(d.tip(0,Doll.G[d.who].mid))
 			var to=target_foe.position+Vector2(0,-50)
-			var effect=FX.play(top,"s%d_0_1"%d.who,from,{"size":110,"fps":40,"flip":to.x<from.x})
+			var effect=FX.play(top,"s%d_0_1"%d.hero,from,{"size":110,"fps":40,"flip":to.x<from.x})
 			effect.create_tween().tween_property(effect,"position",to,flight)
 	if strike>=impact+flight and not released:
 		released=true
@@ -748,7 +778,9 @@ func traps(dt):
 			hurt=1.6
 			shake=9
 			g.sound("sfx_hit",-4)
-			for h in g.S.party:h.hp=maxi(1,int(h.hp*.9))
+			for j in g.team():
+				var h=g.S.party[j]
+				h.hp=maxi(1,int(h.hp*.9))
 			lead().light=Color(2,1.2,1.2)
 			create_tween().tween_property(lead(),"light",Color.WHITE,.5)
 			g.toast("דוקרנים! מחכים שיירדו ואז עוברים, או קופצים מעל.")
@@ -765,7 +797,7 @@ func view(dt):
 	ahead=ahead.lerp(look,1.0-exp(-dt*5.0))
 	var to=here()+Vector2(0,-46)+ahead
 	if focus!=null:to=focus
-	var half=g.view_size*.5/cam.zoom
+	var half=g.view_size*.5/cam.zoom*Vector2(.60,.66)      # the theatre may show the edge of the page
 	var a=Vector2(minf(half.x,m.w*.5),minf(half.y,m.h*.5))
 	var b=Vector2(maxf(m.w-half.x,m.w*.5),maxf(m.h-half.y,m.h*.5))
 	to=to.clamp(a,b)
@@ -802,10 +834,20 @@ func sense():
 			best=d
 			near=s
 	if not inside:armed=true
+	Trail.sense(self)
+	Tales.sense(self)
 	if boss and not flag("boss") and p.distance_to(boss.position)<210 and not g.locked():g.boss_meet(boss)
 func enter(s):
 	armed=false
 	path=[]
+	if Tales.open_blocks(g,s.to):
+		g.toast(Tales.open_goal(g))
+		turn_back(s)
+		return
+	if s.kind=="lair" and not Trail.lair_open(g,id):
+		g.toast("המאורה עוד סגורה. "+Trail.hint(g))
+		path=[nearest(here()+Vector2(0,150))]
+		return
 	if s.kind=="door" and int(s.get("need",0))<=int(g.S.seals) and not g.busy:
 		frozen=true
 		var d=lead()
@@ -829,14 +871,16 @@ func enter(s):
 		return
 	if int(s.get("need",0))>int(g.S.seals):
 		g.toast("הדרך נעולה. צריך %d חותמות כוכב, ויש לכן %d."%[s.need,g.S.seals])
-		var back=Vector2(m.w,m.h)*.5-s.p
-		match s.side:
-			"e","w":back=Vector2(signf(back.x),0)
-			"in":back=Vector2(0,1)
-			_:back=Vector2(0,signf(back.y))
-		path=[nearest(here()+back*130)]
+		turn_back(s)
 		return
 	g.travel(s.to,id)
+func turn_back(s):
+	var back=Vector2(m.w,m.h)*.5-s.p
+	match s.get("side","in"):
+		"e","w":back=Vector2(signf(back.x),0)
+		"in":back=Vector2(0,1)
+		_:back=Vector2(0,signf(back.y))
+	path=[nearest(here()+back*130)]
 func touch(s):
 	if frozen or g.locked() or leap>=0 or strike>=0 or not spots.has(s):return
 	if s.kind in ["door","exit","lair","letter"]:return
@@ -885,6 +929,7 @@ func meet(f,first:int):
 func calm(f):
 	foes.erase(f)
 	g.S.calm[id+str(f.get_meta("i"))]=g.S.time+420
+	Trail.calmed(g,f)
 	f.queue_free()
 func pull(s):
 	set_flag("lever%d"%s.i)
@@ -1063,7 +1108,6 @@ class Doorway extends Node2D:
 			else:
 				hold+=dt
 				if hold>.8:open=0
-		queue_redraw()
 	func arch(r:Rect2,shrink:=1.0)->PackedVector2Array:
 		var out=PackedVector2Array()
 		var rad=r.size.x*.5

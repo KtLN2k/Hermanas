@@ -1,11 +1,19 @@
 extends Node2D
 ## The pen: everything on the glass is drawn fresh each frame; whatever can be pressed registers itself while being drawn.
+const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
 const K=preload("res://src/realm/kit.gd")
 const GOLD=Color("#f3cf7e")
 const PALE=Color("#f7efd9")
 const SOFT=Color("#b9c3e2")
-const INK=Color("#0b1030")
+const INK=Color("#54384b")
+const CREAM=Color("#fffaed")
+const PAGE=Color("#fdf3dc")
+const NOTE=Color("#ffe7a3")
+const PINK=Color("#ee7f9f")
+const COVER=Color("#6b4a86")
+const LINE=Color("#ddc7a2")
+var night=false            # writing in light ink on dark paper
 var font:Font
 var latin
 var g
@@ -85,7 +93,7 @@ func invoke(z):
 		if z.snd!="" and before==g.cue_count:g.sound(z.snd,-8)
 
 var models=[]
-var seen_at=[-1.0,-1.0,-1.0]
+var seen_at=[-1.0,-1.0,-1.0,-1.0,-1.0,-1.0,-1.0]
 # Reuse three jointed rigs. Their draw order here matters: the speaking sister
 # stands in front of the other two, behind the text box.
 func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
@@ -114,8 +122,16 @@ func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
 		d.P[Doll.HT]+=1.8*sin(g.talk_t*4.3)
 		d.P[Doll.NOD]+=2.5*sin(g.talk_t*6.3)
 	d.paint(self,Transform2D(0,Vector2.ONE*size,0,foot))
+## A sister in her own clothes, cut from the drawings that walk in the field.
+## view: 0 facing us, 1 and 7 turned aside. joy: arms up. foot is where she stands.
+func painted(i:int,foot:Vector2,size:float,view:int,tint:=Color.WHITE,joy:=false,lean:=0.0,part:=1.0):
+	var tex=K.pic("res://art/paper/girl_%d_%d.png"%[i,9 if joy else view])
+	draw_set_transform(foot,lean,Vector2.ONE*size)
+	draw_texture_rect_region(tex,Rect2(-120,-272,240,300*part),Rect2(0,0,720,900*part),tint)
+	draw_set_transform(Vector2.ZERO)
+var board=false            # true for the sheet of pinned pieces, which only paints when told
 func _ready():
-	for i in 3:
+	for i in (0 if board else 7):
 		var d=Doll.new()
 		d.hide()
 		d.lively=false
@@ -126,11 +142,15 @@ func _ready():
 	font.fallbacks=[load("res://fonts/NotoSans-Bold.ttf")]
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 func _process(dt):
+	if board:return
 	t+=dt
 	queue_redraw()
 func _draw():
 	zones=[]
 	tip=null
+	if board:
+		if g.mode=="field":g.scr.board_of(self)
+		return
 	g.paint(self)
 	var now=scope()
 	if now!=context:
@@ -186,7 +206,23 @@ func fit(s:String,size:int,w:float)->int:
 	while size>11 and width(s,size)>w:size-=1
 	return size
 ## side: 0 centre (at is the middle), 1 right edge, -1 left edge. at.y is the middle of the line.
+## Colours were chosen for a dark glass. On paper every light colour becomes an ink of the same hue.
+var inks={}
+func ink(c:Color)->Color:
+	if night:return c
+	var k=c.to_html()
+	if not inks.has(k):
+		var o=c
+		if c.s<.22:o=Color.from_hsv(.91,.33,lerpf(.62,.33,clampf((c.v-.72)/.25,0,1)))
+		elif c.get_luminance()>.30:
+			var warm=c.h>.07 and c.h<.17
+			o=Color.from_hsv(.06 if warm else c.h,maxf(.62,c.s),.66 if warm else .60)
+		o.a=c.a
+		inks[k]=o
+	return inks[k]
 func say(s:String,at:Vector2,size:=22,col:=PALE,side:=0,w:=0.0,edge:=true):
+	col=ink(col)
+	if not night:edge=false
 	if w>0:size=fit(s,size,w)
 	s=tidy(s)
 	var l=width(s,size)
@@ -226,31 +262,88 @@ func style(fill:Color,edge:Color,bw:=2,rad:=12,glow:=Color.TRANSPARENT,blur:=0)-
 		b.shadow_size=blur
 		styles[key]=b
 	return styles[key]
-func card(r:Rect2,fill:=Color(.05,.07,.2,.9),edge:=Color("#8d7442"),bw:=2,rad:=12,glow:=Color.TRANSPARENT,blur:=0):draw_style_box(style(fill,edge,bw,rad,glow,blur),r)
-const NINE={"panel":["realm/ui/panel",72,72,0],"box":["ui/box",62,62,8],"box_on":["ui/box_on",90,90,22],"box_dim":["ui/box_dim",62,62,8],"pill":["ui/pill",74,54,8],"pill_on":["ui/pill_on",100,82,22],"plate":["ui/plate",0,0,0],"plate_on":["ui/plate_on",0,0,0]}
-func nine(id:String,r:Rect2,a:=1.0,cap:=1.0):
-	var n=NINE[id]
-	if not styles.has(id):
-		var b=StyleBoxTexture.new()
-		b.texture=K.pic("res://art/%s.png"%n[0])
-		b.texture_margin_left=n[1]
-		b.texture_margin_right=n[1]
-		b.texture_margin_top=n[2]
-		b.texture_margin_bottom=n[2]
-		styles[id]=b
-	r=r.grow(n[3])
-	var k=minf(cap,minf(r.size.y/(2.1*n[2]),r.size.x/(2.1*n[1])))
-	draw_set_transform(r.position,0,Vector2(k,k))
-	styles[id].modulate_color=Color(1,1,1,a)
-	draw_style_box(styles[id],Rect2(Vector2.ZERO,r.size/k))
+## A piece of paper on the table: the darker the old glass was, the lighter the paper.
+func card(r:Rect2,fill:=Color(.05,.07,.2,.9),edge:=LINE,bw:=2,rad:=12,glow:=Color.TRANSPARENT,blur:=0):
+	var f=fill
+	var e=edge
+	if not night and fill.a>0 and fill.get_luminance()<.42:
+		f=NOTE if fill.v>.40 else CREAM
+		f.a=minf(1.0,fill.a*1.25) if fill.a<.5 else .97
+	if not night and edge.a>0:
+		e=Color("#e8a93f") if edge.h>.08 and edge.h<.16 and edge.s>.4 and edge.v>.75 else LINE if edge.s<.45 or edge.get_luminance()<.3 else edge.darkened(.08)
+		e.a=edge.a
+	if fill.a>0 and r.size.y>16:sheet(r,f,mini(rad,9),4.0 if blur<6 else 7.0)
+	else:draw_style_box(style(f,Color.TRANSPARENT,0,mini(rad,9)),r)
+	if bw>0 and e.a>0:draw_style_box(style(Color.TRANSPARENT,e,2 if bw<3 else 3,mini(rad,9)),r)
+func sheet(r:Rect2,col:Color,rad:=5,lift:=5.0,turn:=0.0):
+	var key="s%s%d.%d"%[col.to_html(),rad,int(lift)]
+	if not styles.has(key):
+		var q=StyleBoxFlat.new()
+		q.bg_color=col
+		q.set_corner_radius_all(rad)
+		q.shadow_color=Color(.2,.09,.2,.26*col.a)
+		q.shadow_size=maxi(1,int(lift))
+		q.shadow_offset=Vector2(lift*.4,lift*.75)
+		styles[key]=q
+	if turn!=0:
+		draw_set_transform(r.get_center(),turn)
+		draw_style_box(styles[key],Rect2(-r.size*.5,r.size))
+		draw_set_transform(Vector2.ZERO)
+	else:draw_style_box(styles[key],r)
+## Washi tape.
+func tape(p:Vector2,l:float,turn:=0.0,col:=Color("#7fb2e6"),wide:=20.0):
+	draw_set_transform(p,turn)
+	draw_rect(Rect2(-l*.5,-wide*.5,l,wide),Color(col,.82*col.a))
+	var n=int(l/13)
+	for i in n:draw_rect(Rect2(-l*.5+i*13+3,-wide*.5,5,wide),Color(1,1,1,.2*col.a))
 	draw_set_transform(Vector2.ZERO)
+## A strip torn from coloured paper, for names and headings.
+func strip(r:Rect2,col:Color):
+	var a=PackedVector2Array()
+	var n=5
+	for i in n+1:a.append(Vector2(r.position.x+(5.0 if i%2 else 0.0),r.position.y+r.size.y*i/n))
+	for i in n+1:a.append(Vector2(r.end.x-(5.0 if i%2 else 0.0),r.end.y-r.size.y*i/n))
+	var low=PackedVector2Array()
+	for q in a:low.append(q+Vector2(2,4))
+	draw_colored_polygon(low,Color(.2,.09,.2,.2*col.a))
+	draw_colored_polygon(a,col)
+func nine(id:String,r:Rect2,a:=1.0,_cap:=1.0):
+	match id:
+		"panel":page(r,a)
+		"pill":strip(r.grow_individual(0,-3,0,-3),Color(NOTE,a))
+		"box","box_dim","plate":sheet(r,Color(CREAM if id!="box_dim" else PAGE,a),7,4)
+		_:strip(r.grow_individual(2,-1,2,-1),Color(PINK,a))
+## The notebook: a cover, a few leaves, ruled paper, and a fold when it lies open.
+func page(r:Rect2,a:=1.0):
+	sheet(r.grow(13),Color(COVER,a),14,13)
+	draw_style_box(style(Color.TRANSPARENT,Color(1,1,1,.16*a),2,11),r.grow(9))
+	for i in 3:sheet(r.grow_individual(4-i*2,2-i,4-i*2,5-i*2),Color(Color("#e9dabb") if i%2==0 else Color("#f7ebd0"),a),6,1)
+	sheet(r,Color(PAGE,a),6,1)
+	if r.size.y>330:
+		var y=r.position.y+108
+		while y<r.end.y-22:
+			draw_line(Vector2(r.position.x+22,y),Vector2(r.end.x-22,y),Color(.80,.66,.50,.20*a),1.3)
+			y+=34
+	if r.size.x>1050:
+		var m=r.get_center().x
+		for i in 26:
+			var k=Color(.33,.16,.26,.085*a*(1-i/26.0))
+			draw_rect(Rect2(m-i*2-2,r.position.y,2,r.size.y),k)
+			draw_rect(Rect2(m+i*2,r.position.y,2,r.size.y),k)
+## A slip of paper that comes in with what somebody says.
+func speech(r:Rect2,right:bool):
+	sheet(r,CREAM,16,10)
+	draw_style_box(style(Color.TRANSPARENT,Color("#e6d2ad"),2,12),r.grow(-8))
+	var x=r.end.x-210 if right else r.position.x+210
+	draw_colored_polygon(PackedVector2Array([Vector2(x-26,r.position.y+2),Vector2(x+26,r.position.y+2),Vector2(x+(34 if right else -34),r.position.y-30)]),CREAM)
 func window(r:Rect2,title:="",a:=1.0):
-	card(r.grow(-6),Color(.03,.045,.15,.96*a),Color.TRANSPARENT,0,26,Color(0,0,.06,.6*a),26)
-	nine("panel",r,a,.92)
+	nine("panel",r,a)
 	if title!="":
-		var w=maxf(250,width(title,27)+120)
-		nine("pill",Rect2(r.get_center().x-w*.5,r.position.y-27,w,56),a)
-		say(title,Vector2(r.get_center().x,r.position.y),27,Color(GOLD,a))
+		var w=maxf(230,width(title,28)+90)
+		strip(Rect2(r.get_center().x-w*.5,r.position.y-29,w,54),Color(PINK,a))
+		night=true
+		say(title,Vector2(r.get_center().x,r.position.y-2),28,Color(1,1,1,a),0,0,false)
+		night=false
 func pic(path:String,r:Rect2,tint:=Color.WHITE,flip:=false):
 	var x=K.pic(path)
 	if x==null:return
@@ -268,38 +361,34 @@ func round_pic(tex:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 		pts.append(at+d*rad)
 		uvs.append(uv.get_center()+d*uv.size*.5)
 	draw_colored_polygon(pts,tint,uvs,tex)
-## A sister's face, taken from the outfit she is really wearing.
+## The picture of a hero, cut from the same sheet of paper as all the others.
+const PAPER=["#bcd6f2","#f6c6da","#c9e6c0","#c3cdf0","#f7c9ad","#c4e4f3","#bfe6da","#d9d3e6","#c9bce8"]
+const WASHI=["#7fb2e6","#f08fb4","#92c97c","#7f97ea","#ff9a63","#7fcdf0","#5fcdb4","#a7a0bd","#8b74c4"]
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
-	draw_circle(at,rad+4,Color("#1a2452"))
-	var crown=int(g.S.party[who].eq[0][0])
-	var tex
-	var c=Vector2.ZERO
-	var h=68.0
-	if crown<0:
-		var head=Doll.sheet(who,-1)
-		tex=head[0]
-		var r=head[1].head0
-		c=Vector2(r[0]+r[2]*.5,r[1]+r[3]*.54)
-		h=minf(r[2]*.49,r[3]*.45)
-	else:
-		tex=K.pic("hd/%d_%d.webp"%[who,crown])
-		c=[Vector2(176,112),Vector2(176,124),Vector2(176,169)][who]
-	var sz=tex.get_size()
-	draw_circle(at,rad,[Color("#2b4a8e"),Color("#7a2f64"),Color("#2f6b4a")][who])
-	round_pic(tex,at,rad,Rect2((c-Vector2(h,h))/sz,Vector2(h,h)*2/sz),Color(.5,.5,.6) if grey else Color.WHITE)
-	draw_arc(at,rad+1.5,0,TAU,48,Color("#ffe6a0") if on else Color("#c99a4a"),4.0 if on else 3.0,true)
-	if on:draw_arc(at,rad+6,0,TAU,48,Color(1,.82,.4,.35+.2*sin(t*4)),4,true)
+	var tex=K.pic("res://art/paper/face_%d.png"%who)
+	if who in [3,4,5,6]:
+		var n=DB.look(g.S.party[who])
+		if n>0:tex=K.pic("res://art/paper/face_%d_%d.png"%[who,n])
+	var q=square(at,rad*2.0)
+	sheet(q.grow(5 if rad>20 else 3),Color.WHITE if not grey else Color("#e6dfd4"),3,7 if on else 4)
+	draw_rect(q,Color(PAPER[who]).darkened(.25 if grey else 0.0))
+	draw_texture_rect(tex,q,false,Color(.62,.6,.66) if grey else Color.WHITE)
+	tape(Vector2(at.x,q.position.y-4),rad*.9,-.09+.05*(who%4),Color(WASHI[who]) if not on else Color("#f4b73f"),maxf(7,rad*.3))
+	if on:draw_rect(q.grow(5 if rad>20 else 3),Color("#f4b73f"),false,3)
 func bar(r:Rect2,part:float,col:Color,text:="",ghost:=-1.0):
 	part=clampf(part,0,1)
-	var rad=int(r.size.y*.5)
-	card(r.grow(2),Color("#060a22"),Color("#b8935a"),1,rad+2)
-	if ghost>part:card(Rect2(r.position+Vector2(r.size.x*(1-ghost),0),Vector2(r.size.x*ghost,r.size.y)),Color(1,.9,.8,.6),Color.TRANSPARENT,0,rad)
+	var rad=mini(5,int(r.size.y*.4))
+	draw_style_box(style(Color("#e9d9b8"),Color("#d3bc93"),1,rad),r.grow(1))
+	if ghost>part:draw_style_box(style(Color("#fff3c4"),Color.TRANSPARENT,0,rad),Rect2(r.position+Vector2(r.size.x*(1-ghost),0),Vector2(r.size.x*ghost,r.size.y)))
 	if part>0:
-		var w=maxf(r.size.y,r.size.x*part)
+		var w=maxf(5,r.size.x*part)
 		var f=Rect2(r.end.x-w,r.position.y,w,r.size.y)
-		card(f,col,Color.TRANSPARENT,0,rad)
-		card(Rect2(f.position+Vector2(rad*.5,r.size.y*.12),Vector2(maxf(2,f.size.x-rad),r.size.y*.32)),Color(1,1,1,.32),Color.TRANSPARENT,0,int(r.size.y*.16))
-	if text!="":say(text,r.get_center(),int(r.size.y*.86))
+		draw_style_box(style(col,Color.TRANSPARENT,0,rad),f)
+		draw_rect(Rect2(f.position+Vector2(rad,r.size.y*.16),Vector2(maxf(1,f.size.x-rad*2),r.size.y*.2)),Color(1,1,1,.34))
+	if text!="":
+		night=true
+		say(text,r.get_center(),int(r.size.y*.86),Color.WHITE)
+		night=false
 func button(id:String,r:Rect2,text:String,act:Callable,o:={})->bool:
 	var on=o.get("on",true)
 	var h=hot(id) and on
@@ -308,37 +397,67 @@ func button(id:String,r:Rect2,text:String,act:Callable,o:={})->bool:
 	var heat=warmth(id,h)
 	var q=r.grow(0 if g.conf.reduce else -3*p+heat*1.8)
 	if heat>0:
-		draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),r.grow_individual(25,18,25,18),false,Color(1,.77,.38,.28*heat))
+		q.position.y-=3*heat
 	nine("pill_on" if h or sel else "pill",q,1.0 if on else .45)
 	var x=q.get_center().x
 	var size=o.get("size",22)
+	var was=night
+	night=h or sel
+	var word=Color.WHITE if night else Color(PALE,1 if on else .5)
 	if o.has("icon"):
 		var s=r.size.y*.72
 		size=fit(text,size,r.size.x-s-46)
 		var l=width(text,size)+s+6
 		pic(o.icon,square(Vector2(x+l*.5-s*.5,q.get_center().y),s),Color(1,1,1,1 if on else .5))
-		say(text,Vector2(x-s*.5-3,q.get_center().y),size,Color("#fff3cf") if h or sel else Color(PALE,1 if on else .5))
-	else:say(text,q.get_center(),size,Color("#fff3cf") if h or sel else Color(PALE,1 if on else .5),0,r.size.x-44)
+		say(text,Vector2(x-s*.5-3,q.get_center().y),size,word,0,0,false)
+	else:say(text,q.get_center(),size,word,0,r.size.x-44,false)
+	night=was
 	if on:zone(id,r,act,o.get("snd","sfx_open"))
 	return h
 func slot(id:String,r:Rect2,icon:String,tint:Color,act:=Callable(),o:={}):
 	var h=hot(id)
 	var sel=o.get("sel",false)
-	card(r,Color("#101a45") if not sel else Color("#26357c"),Color("#ffe09a") if sel else tint if h else tint.darkened(.28),3 if sel or h else 2,12,Color(tint,.5) if sel or h else Color(0,0,0,.35),9 if sel or h else 4)
-	card(Rect2(r.position+Vector2(4,4),Vector2(r.size.x-8,r.size.y*.42)),Color(1,1,1,.05),Color.TRANSPARENT,0,9)
+	var up=1.0 if sel else .5 if h else 0.0
+	r.position.y-=up*3
+	sheet(r,NOTE if sel else CREAM,7,4+up*6)
+	draw_style_box(style(Color(tint,.26 if sel or h else .17),Color.TRANSPARENT,0,4),r.grow(-r.size.x*.065))
+	if sel:tape(Vector2(r.get_center().x,r.position.y),r.size.x*.46,-.06,Color("#f08fb4"),maxf(9,r.size.x*.17))
 	if icon!="":
 		var heat=warmth(id,h)
 		var press=0.0 if g.conf.reduce else 1.0-clampf((t-pulse.get(id,-9))*7,0,1)
-		draw_texture_rect(K.pic("res://art/ui/fx_glow.png"),r.grow(-3),false,Color(tint,.16+.15*heat))
 		pic(icon,r.grow(r.size.x*(-.07+.034*heat-.04*press)),Color(1,1,1,o.get("a",1.0)))
-		if sel or h:
-			for dir in [-1,1]:
-				star(r.get_center()+Vector2(dir*r.size.x*.48,0),4,tint.lightened(.4))
-	if o.get("n",0)>1:say(str(o.n),r.end-Vector2(r.size.x*.17,r.size.y*.16),int(r.size.x*.24),Color.WHITE)
-	if o.get("up",0)>0:say("+%d"%o.up,r.position+Vector2(r.size.x*.24,r.size.y*.17),int(r.size.x*.23),Color("#ffe07a"))
+	if o.get("n",0)>1:badge(r.end-Vector2(r.size.x*.14,r.size.y*.13),str(o.n),r.size.x*.26,Color("#fffdf6"))
+	if o.get("up",0)>0:badge(r.position+Vector2(r.size.x*.18,r.size.y*.15),"+%d"%o.up,r.size.x*.26,Color("#ffd873"))
 	if o.get("new",false):draw_circle(Vector2(r.end.x-9,r.position.y+9),6,Color("#ff5f7d"))
 	if act.is_valid() or o.has("tip"):zone(id,r,act)
 	if h and o.has("tip"):tip=[o.tip,r]
+## A power, as a playing card. `turn` tilts it in the hand.
+func power_card(c:Vector2,path:String,name_:String,w:float,ok:=true,turn:=0.0,lift:=5.0,cost:=""):
+	var h=w*1.34
+	sheet(Rect2(c-Vector2(w,h)*.5,Vector2(w,h)),CREAM if ok else Color("#e3d8c6"),int(w*.08),lift,turn)
+	draw_set_transform(c,turn)
+	draw_style_box(style(Color.TRANSPARENT,Color("#e2c897"),2 if w>70 else 1,int(w*.06)),Rect2(-Vector2(w,h)*.5+Vector2(3,3),Vector2(w-6,h-6)))
+	draw_texture_rect(K.pic(path),Rect2(Vector2(-w*.43,-h*.5+w*.07),Vector2(w,w)*.86),false,Color.WHITE if ok else Color(.62,.6,.7))
+	draw_set_transform(Vector2.ZERO)
+	var was=night
+	night=false
+	if name_!="":say(name_,c+Vector2(0,h*.5-w*.19).rotated(turn),int(w*.17),PALE if ok else SOFT,0,w-10)
+	if cost!="":badge(c+Vector2(w*.40,-h*.44).rotated(turn),cost,w*.24,Color("#d3e6fb"))
+	night=was
+func pin(p:Vector2,col:=Color("#ee5f7f")):
+	draw_circle(p+Vector2(2,3),7,Color(.1,.05,.12,.3))
+	draw_circle(p,7,col)
+	draw_circle(p-Vector2(2,2),2.3,Color(1,1,1,.8))
+## A comic sticker behind a number.
+func sticker(p:Vector2,r:float,col:=Color("#fff7dd"),turn:=0.0):
+	for k in 2:
+		var q=PackedVector2Array()
+		for i in 24:q.append(p+Vector2(2,4)*(1-k)+Vector2.from_angle(TAU*i/24+turn)*(r if i%2==0 else r*.78))
+		draw_colored_polygon(q,Color(.2,.09,.2,.22*col.a) if k==0 else col)
+func badge(at:Vector2,s:String,size:float,col:Color):
+	var w=maxf(size*1.05,width(s,int(size*.82))+size*.5)
+	draw_style_box(style(col,Color("#d9bf93"),1,int(size*.4)),Rect2(at-Vector2(w,size)*.5,Vector2(w,size)))
+	say(s,at,int(size*.82),PALE)
 func draw_tip():
 	var d=tip[0]
 	var body=rows_of(d[1],17,270)
@@ -346,7 +465,8 @@ func draw_tip():
 	var h=52.0+body.size()*24
 	var p=Vector2(clampf(tip[1].get_center().x-w*.5,10,1430-w),tip[1].position.y-h-12)
 	if p.y<8:p.y=tip[1].end.y+12
-	card(Rect2(p,Vector2(w,h)),Color("#0a1136"),GOLD,2,12,Color(0,0,0,.6),12)
+	sheet(Rect2(p,Vector2(w,h)),NOTE,3,10)
+	tape(p+Vector2(w*.5,0),70,-.05,Color("#92c97c"))
 	say(d[0],p+Vector2(w-16,24),20,d[2] if d.size()>2 else GOLD,1,w-30)
 	lines(d[1],p+Vector2(w-16,52),17,270)
 func coins(at:Vector2,n:int,size:=24,col:=Color("#ffe07a"),side:=1):
@@ -363,5 +483,16 @@ func stars(at:Vector2,n:int,size:=14.0):
 func star(p:Vector2,r:float,col:Color,turn:=0.0):
 	var q=PackedVector2Array()
 	for i in 10:q.append(p+Vector2.from_angle(-PI*.5+i*PI/5+turn)*(r if i%2==0 else r*.46))
-	draw_colored_polygon(q,col)
-func divider(at:Vector2,w:float,a:=1.0):pic("res://art/ui/divider.png",Rect2(at.x-w*.5,at.y-w*.0155,w,w*.031),Color(1,1,1,a))
+	if r>7:
+		var o=PackedVector2Array()
+		for v in q:o.append(p+(v-p)*1.26+Vector2(0,1))
+		draw_colored_polygon(o,Color(1,.98,.92,col.a) if col.s>.25 and col.v>.6 else Color(.93,.87,.76,col.a))
+	draw_colored_polygon(q,col if night or col.v>.6 else Color("#dccbb0",col.a))
+## A row of stitches.
+func divider(at:Vector2,w:float,a:=1.0):
+	var n=int(w/16)
+	for i in n:
+		var x=at.x-w*.5+i*16.0
+		if absf(x+5-at.x)<16:continue
+		draw_line(Vector2(x,at.y),Vector2(x+9,at.y),Color(.78,.55,.45,.75*a),2.0)
+	star(at,7.5,Color(Color("#ee7f9f"),a))

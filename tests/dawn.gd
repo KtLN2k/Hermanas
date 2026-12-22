@@ -38,7 +38,6 @@ func run():
 	check(g.mode=="prologue" and g.talk.is_empty() and not g.store(),"no early checkpoint")
 	for i in 3:
 		check(g.looks(i)==[-1,-1,-1,-1,-1,0] and g.stats(i).set==0,"everyday clothes")
-		check(g.ui.models[i].unarmed,"no weapon in notebook")
 		var h=g.S.party[i].duplicate(true)
 		check(Files.sister(h),"new format")
 		h.eq[5]=[-1,0]
@@ -46,15 +45,24 @@ func run():
 		h.eq[5]=[0,0]
 		h.eq[1]=[-1,1]
 		check(not Files.sister(h),"no phantom upgrades")
-	for page in 4:
+	for page in g.prologue.PAGES.size():
 		check(g.prologue.page==page,"notebook page %d"%page)
 		if page==1:g.key(KEY_ENTER)
 		else:press("book" if page==2 else "next_page")
 		await frames(20)
 	await frames(46)
-	check(g.mode=="field" and g.S.map=="bedroom" and g.talk.size()>0,"bedroom after notebook")
+	check(g.mode=="field" and g.S.map=="meadow" and g.talk.size()>0 and g.team()==[2],"Avia wakes alone in the meadow")
 	g.key(KEY_ESCAPE)
-	await frames(70)
+	await frames(10)
+	# From here on the older checks need all three sisters, together in the village.
+	g.S.flags.open=0
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
+	g.S.lead=0
+	g.S.coins=120
+	g.S.quests={}
+	g.arrive("village","")
+	await frames(10)
 	check(g.S.map=="village" and not g.world.lead().unarmed,"weapons in the village")
 	g.key(KEY_ESCAPE)
 	if g.scr.name!="":g.scr.close()
@@ -79,9 +87,10 @@ func run():
 		await frames(3)
 	check(not g.upgrade(0,1,-1,0),"cannot forge fabric")
 	g.scr.open("shop","market")
+	g.scr.who=0
 	var stock=g.scr.wares().filter(func(q):return q.k=="gear")
-	check(stock.size()==15,"five purchasable slots per sister")
-	var coat=stock.filter(func(q):return q.slot==1 and q.who==0)[0]
+	check(stock.size()==5 and stock.all(func(q):return q.who==g.scr.who),"five purchasable slots for the chosen one")
+	var coat=stock.filter(func(q):return q.slot==1)[0]
 	var before=g.stats(0)
 	g.scr.buy(coat)
 	check(g.scr.name=="ask" and g.S.coins==120-coat.price,"market quote")
@@ -101,7 +110,7 @@ func run():
 	await frames(22)
 	press("skip")
 	await frames(50)
-	check(g.mode=="field" and g.S.map=="bedroom","touch skip")
+	check(g.mode=="field" and g.S.map=="meadow","touch skip")
 	await preload("res://tests/cleanup.gd").release_game(g)
 	for suffix in ["",".previous",".tmp"]:
 		if FileAccess.file_exists(path+suffix):DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
