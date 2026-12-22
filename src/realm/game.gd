@@ -24,6 +24,14 @@ const BASE=Vector2(1440,810)
 var view_size=BASE
 var screen=Rect2(Vector2.ZERO,BASE)
 var extra=Vector2.ZERO
+var wide_extra=Vector2.ZERO     # how far the corners are from the middle page
+var hud_extra=Vector2.ZERO      # the same, seen through the lens of a small screen
+var hud=1.0                     # how much the pinned things are enlarged
+var phys=1.0                    # how big one unit of the page is for the eye (1 is a computer screen)
+var crisp=0.0                   # how sharp the enlarged letters are drawn
+var small=false                 # a phone, or whoever asked for big letters
+var sideways=false              # an upright phone: the page is turned for whoever holds it on its side
+var density=0.0                 # pixels to a point; 0 asks the system
 var left_pad=Vector2.ZERO
 var glass=Transform2D.IDENTITY
 var transfer
@@ -31,7 +39,7 @@ var checkpoint=0.0
 var save_failed=false
 var save_path="user://hermanas-v3.json"
 var S={}
-var conf={"music":.8,"sound":.9,"clicks":.72,"reduce":false,"ease":false,"hard":false,"full":false,"slot":0}
+var conf={"music":.8,"sound":.9,"clicks":.72,"reduce":false,"ease":false,"hard":false,"full":false,"big":false,"slot":0}
 var world
 var fight
 var ui
@@ -157,12 +165,49 @@ func _ready():
 	get_viewport().size_changed.connect(resize)
 	title()
 	resize()
+	if get_tree().get_script()==null:presents()      # the tests go straight to the title
+## Katalan Studio Presents: once, when the game is opened.
+var studio
+func presents():
+	studio=load("res://src/realm/studio.gd").new()
+	studio.g=self
+	hush()
+	if cover:cover.visible=false
+	add_child(studio)
+	studio.transform=glass
+	studio.done.connect(func():
+		studio.queue_free()
+		studio=null
+		title())
+func hush():
+	if tune_player:tune_player.queue_free()
+	tune_player=null
+	tune=""
 func resize():
+	var win=get_window()
+	var upright=touch_mode and win.size.y>win.size.x*1.05
+	var want=Vector2i(810,1440) if upright else Vector2i(1440,810)
+	if win.content_scale_size!=want:       # letters stay sharp only when the window knows which way it is read
+		sideways=upright
+		win.content_scale_size=want
+	sideways=upright
 	var size=get_viewport().get_visible_rect().size
 	var safe=Vector2.ZERO
 	var api=transfer.bridge()
 	if api and api.safeX!=null:safe=Vector2(api.safeX,api.safeY)*size
+	elif OS.has_feature("mobile"):
+		var clear=Rect2(DisplayServer.get_display_safe_area())
+		var all=Vector2(DisplayServer.screen_get_size())
+		if clear.has_area() and all.x>0:
+			safe=clear.position.max(all-clear.end).max(Vector2.ZERO)/all*size
+	var turn=Transform2D.IDENTITY
+	if sideways:
+		turn=Transform2D(Vector2(0,1),Vector2(-1,0),Vector2(size.x,0))
+		size=Vector2(size.y,size.x)
+		safe=Vector2(safe.y,safe.x)
+	get_viewport().global_canvas_transform=turn
 	layout(size,safe)
+	if not is_equal_approx(get_viewport().oversampling_override,crisp):get_viewport().oversampling_override=crisp
 func layout(size:Vector2,safe:=Vector2.ZERO):
 	if size.x<1 or size.y<1:return
 	view_size=size
@@ -171,14 +216,26 @@ func layout(size:Vector2,safe:=Vector2.ZERO):
 	var inset=(size-BASE*factor)*.5
 	glass=Transform2D(0,Vector2.ONE*factor,0,inset)
 	screen=Rect2(-inset/factor,size/factor)
-	extra=((inset-safe)/factor).max(Vector2.ZERO)
+	wide_extra=((inset-safe)/factor).max(Vector2.ZERO)
+	var win=get_window()
+	var dots=density if density>0 else maxf(1.0,DisplayServer.screen_get_scale())
+	var stretch=minf(win.size.x,win.size.y)/maxf(1,minf(size.x,size.y)) if win else 1.0
+	phys=clampf(factor*stretch/dots,.1,4)
+	small=conf.big or phys<.62
+	hud=clampf((size.x-safe.x*2)/factor/1348.0,1.0,1.32) if small else 1.0
+	hud_extra=(size*.5-safe)/factor/hud-BASE*.5 if hud>1 else wide_extra
+	crisp=stretch*factor*hud if hud>1 else 0.0
+	extra=wide_extra
 	left_pad=Vector2(-extra.x,extra.y)
 	if board:board.zones=[]
 	ui.get_parent().transform=glass
 	if cover:cover.transform=glass
+	if studio:studio.transform=glass
 	sky.scale=size/BASE
+	sharpen(sharp)
 	release_stick()
 	drag_id=-1
+	swipe=[]
 	scr.drag=Callable()
 	if not world.m.is_empty():world.fit_camera()
 	if is_instance_valid(fight.bg):fight.fit_stage()
@@ -215,6 +272,7 @@ func title():
 		cover=Cover.new()
 		add_child(cover)
 		cover.transform=glass
+	cover.visible=true
 	sky.set_biome("night")
 	air("night")
 	music("theme")
@@ -223,7 +281,43 @@ func title():
 func locked()->bool:return busy or mode!="field" or talk.size()>0 or scr.name!="" or popup.size()>0
 func safe_checkpoint()->bool:
 	return mode=="field" and not busy and world!=null and not world.frozen and world.id==S.map and talk.is_empty() and popup.is_empty() and scr.name in ["","menu","transfer","slots"] and world.leap<0
+## The painted world is drawn a little smaller on a slow or a very dense screen. Letters and buttons stay sharp.
+var sharp=1.0
+var ease_t=0.0
+var ease_n=0
+var ease_was=[0.0,1.0]          # how fast it ran before the last step, and how sharp it was
+var thrifty=false               # fewer petals, drops and beams of light
+func ease_load(dt:float):
+	if mode=="title" or veil>.01 or dt>.5:      # loading a map is not slowness
+		ease_t=0
+		ease_n=0
+		return
+	ease_t+=dt
+	ease_n+=1
+	if ease_t<2.5:return
+	var fps=ease_n/ease_t
+	ease_t=0
+	ease_n=0
+	pace(fps)
+## One step at a time: first fewer things in the air, then a softer picture. If a softer picture did not help, it comes back.
+func pace(fps:float):
+	if ease_was[0]>0 and sharp<=ease_was[1]-.19:
+		if fps<ease_was[0]*1.07:
+			sharpen(ease_was[1])
+			ease_was=[-1.0,sharp]
+		else:ease_was=[0.0,sharp]
+	if fps>=38:return
+	if not thrifty:thrifty=true
+	elif ease_was[0]>=0 and sharp>.55:
+		if ease_was[0]==0:ease_was=[fps,sharp]
+		sharpen(sharp-.1)
+func sharpen(v:float):
+	sharp=clampf(v,.5,1)
+	var px=Vector2(get_window().size)
+	var most=sqrt(2600000.0/maxf(1,px.x*px.y))
+	get_viewport().scaling_3d_scale=clampf(minf(sharp,most),.45,1)
 func _process(dt):
+	if DisplayServer.get_name()!="headless":ease_load(dt)
 	if safe_checkpoint():
 		checkpoint+=dt
 		if checkpoint>=45:store()
@@ -262,9 +356,16 @@ func _notification(what):
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
 		release_stick()
 		drag_id=-1
+		swipe=[]
 		if scr:scr.drag=Callable()
 
 func _input(e):
+	if studio:
+		if e is InputEventScreenTouch and not touch_mode:
+			touch_mode=true
+			resize()
+		elif e.is_pressed() and not e.is_echo() and not (e is InputEventMouseButton and e.button_index>MOUSE_BUTTON_MIDDLE):studio.skip()
+		return
 	var point=Vector2.ZERO
 	if e is InputEventMouse or e is InputEventScreenTouch or e is InputEventScreenDrag:
 		point=glass.affine_inverse()*e.position
@@ -279,33 +380,86 @@ func _input(e):
 		elif e.pressed and e.button_index==MOUSE_BUTTON_RIGHT:back()
 		elif e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:scr.roll(-1 if e.button_index==MOUSE_BUTTON_WHEEL_UP else 1)
 	elif e is InputEventScreenTouch:
-		touch_mode=true
+		if not touch_mode:
+			touch_mode=true
+			resize()
+			if sideways:return              # the page has just turned under the finger
 		ui.pointer(point)
 		if e.pressed and not e.canceled:
-			var pad=mode=="field" and not locked() and not world.frozen and point.x<380+left_pad.x and point.y>440+left_pad.y
+			var pad=mode=="field" and not locked() and not world.frozen and hudded(point).x<380-hud_extra.x and hudded(point).y>440+hud_extra.y
 			if pad:
 				if stick_id<0:
 					stick_id=e.index
-					stick_from=(point-left_pad).clamp(Vector2(106,524),Vector2(280,700))+left_pad
-					drive_stick(point)
+					var corner=Vector2(-hud_extra.x,hud_extra.y)
+					stick_from=(hudded(point)-corner).clamp(Vector2(106,524),Vector2(280,700))+corner
+					drive_stick(hudded(point))
 			elif drag_id<0:
-				tap(point)
-				if scr.drag.is_valid():drag_id=e.index
+				if scr.name!="" and scr.scroll_max>0 and talk.is_empty() and popup.is_empty() and not ui.on_slider(point):
+					drag_id=e.index            # it may be a tap, and it may be the beginning of a swipe
+					swipe=[point,point.y,false]
+				else:
+					swipe=[]
+					tap(point)
+					if scr.drag.is_valid():drag_id=e.index
 		else:
 			if e.index==stick_id:release_stick()
+			if e.index==drag_id and not swipe.is_empty():
+				var moved=swipe[2]
+				swipe=[]
+				if not moved and not e.canceled:tap(point)
+			if e.index!=stick_id and mode=="field" and scr.name=="":ui.mouse=Vector2(-99,-99)
 			if e.index==drag_id:
 				drag_id=-1
 				scr.drag=Callable()
 	elif e is InputEventScreenDrag:
 		ui.pointer(point)
-		if e.index==stick_id:drive_stick(point)
+		if e.index==stick_id:drive_stick(hudded(point))
+		elif e.index==drag_id and not swipe.is_empty():
+			if point.distance_to(swipe[0])>12.0/phys:swipe[2]=true
+			var row=maxf(44,34.0/phys)
+			while swipe[2] and absf(point.y-swipe[1])>row:
+				var d=signf(swipe[1]-point.y)
+				scr.roll(int(d))
+				swipe[1]-=d*row
 		elif e.index==drag_id and scr.drag.is_valid():scr.drag.call(point)
+	elif e is InputEventJoypadButton and e.pressed:pad_button(e.button_index)
+	elif e is InputEventJoypadMotion and e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y]:pad_stick(e.axis,e.axis_value)
 	elif e is InputEventKey and e.pressed and not e.echo:
-		touch_mode=false
+		if touch_mode:
+			touch_mode=false
+			resize()
 		ui.keyboard=true
 		ui.mouse=Vector2(-99,-99)
 		ui.over=null
 		key(e.physical_keycode if e.physical_keycode else e.keycode)
+var swipe=[]
+## From the middle page to the things pinned in the corners.
+func hudded(p:Vector2)->Vector2:return (p-BASE*.5)/hud+BASE*.5
+## A game pad speaks the same words as the keyboard.
+const PAD={JOY_BUTTON_X:KEY_X,JOY_BUTTON_Y:KEY_I,JOY_BUTTON_LEFT_SHOULDER:KEY_Q,JOY_BUTTON_RIGHT_SHOULDER:KEY_J,JOY_BUTTON_START:KEY_ESCAPE,JOY_BUTTON_BACK:KEY_M,JOY_BUTTON_DPAD_LEFT:KEY_LEFT,JOY_BUTTON_DPAD_RIGHT:KEY_RIGHT,JOY_BUTTON_DPAD_UP:KEY_UP,JOY_BUTTON_DPAD_DOWN:KEY_DOWN}
+var pad_was={}
+func pad_button(b:int):
+	if touch_mode:
+		touch_mode=false
+		resize()
+	ui.keyboard=true
+	ui.mouse=Vector2(-99,-99)
+	ui.over=null
+	var free=mode=="field" and not locked()
+	if b==JOY_BUTTON_A:key(KEY_SPACE if free else KEY_ENTER)
+	elif b==JOY_BUTTON_B:
+		if not free:key(KEY_ESCAPE)
+	elif PAD.has(b):key(PAD[b])
+## Pushing the stick once moves one step in a menu or a battle. In the open it walks.
+func pad_stick(axis:int,v:float):
+	var now=0 if absf(v)<.55 else int(signf(v))
+	if now==pad_was.get(axis,0):return
+	pad_was[axis]=now
+	if now==0 or (mode=="field" and not locked()):return
+	ui.keyboard=true
+	ui.mouse=Vector2(-99,-99)
+	ui.over=null
+	key(([KEY_LEFT,KEY_RIGHT] if axis==JOY_AXIS_LEFT_X else [KEY_UP,KEY_DOWN])[0 if now<0 else 1])
 func drive_stick(p:Vector2):
 	var delta=p-stick_from
 	var strength=clampf((delta.length()-13.0)/80.0,0,1)
@@ -488,6 +642,13 @@ func greet():
 func wake():
 	await travel("village","")
 # ------------------------------------------------------------------ talking
+## Small talk along the way: a sister who is not with us yet leaves her line to the leader.
+func among(rows:Array)->Array:
+	return rows.map(func(q):
+		if not str(q[0]) in ["0","1","2"] or int(q[0]) in joined():return q
+		var line=q.duplicate()
+		line[0]=str(int(S.lead))
+		return line)
 func speak(id:String,then:=Callable()):say(DB.STORY[id].duplicate()+Tales.voices(self,"story",id),then)
 func say(rows:Array,then:=Callable()):
 	release_stick()
@@ -583,16 +744,16 @@ func use(s):
 				sound("sfx_coin")
 				FX.play(world.top,"act_5",s.p+Vector2(0,-70),{"size":200})
 				S.bond=minf(1,S.bond+.1)
-				toast(["אביגיל ביקשה ספר שלא נגמר.","ארבל ביקשה לדעת לעוף.","אביה ביקשה שהכוכב יאיר תמיד.","שלושתן ביקשו את אותו הדבר, ולא גילו."].pick_random(),"loot/b6.webp")
+				toast((["אביגיל ביקשה ספר שלא נגמר.","ארבל ביקשה לדעת לעוף.","אביה ביקשה שהכוכב יאיר תמיד.","שלושתן ביקשו את אותו הדבר, ולא גילו."] if joined().size()>2 else ["אביה ביקשה שהכוכב יאיר תמיד.","אביה ביקשה למצוא את האחיות שלה."]).pick_random(),"loot/b6.webp")
 		"well":
-			if S.flags.get("well",0):say([["1","הֵד־הֵד־הֵד. נחמד כאן."]])
+			if S.flags.get("well",0):say(among([["1","הֵד־הֵד־הֵד. נחמד כאן."]]))
 			else:
 				S.flags["well"]=1
-				say([["1","יש משהו נוצץ בדלי!"]],func():gift({"b6":35,"c2":0,"b10":1},"בתוך הדלי"))
-		"book":say([["0","כתוב כאן: מי שעוצר את הזמן, עוצר גם את החלום."],["2","ומי שהולך הלאה, לוקח את החלום איתו."]],func():once("book",{"c24":1}))
+				say(among([["1","יש משהו נוצץ בדלי!"]]),func():gift({"b6":35,"c2":0,"b10":1},"בתוך הדלי"))
+		"book":say(among([["0","כתוב כאן: מי שעוצר את הזמן, עוצר גם את החלום."],["2","ומי שהולך הלאה, לוקח את החלום איתו."]]),func():once("book",{"c24":1}))
 		"sword":
-			if S.flags.get("sword",0):say([["1","כבר שלפתי. מי חזקה?"]])
-			else:say([["1","זוזי, זוזי. אני מנסה."],["1","אחת… שתיים…"]],func():once("sword",{"c8":1}))
+			if S.flags.get("sword",0):say(among([["1","כבר שלפתי. מי חזקה?"]]))
+			else:say(among([["1","זוזי, זוזי. אני מנסה."],["1","אחת… שתיים…"]]),func():once("sword",{"c8":1}))
 func once(k:String,gifts:Dictionary):
 	if S.flags.get(k,0):return
 	S.flags[k]=1
@@ -606,7 +767,7 @@ func chat(i:int):
 		var q=DB.QUEST[k]
 		if q[3]=="meet" and q[4]==i and int(S.quests[k])==0:
 			S.quests[k]=1
-			say(DB.MEET[k].duplicate())
+			say(among(DB.MEET[k]))
 			sound("sfx_perfect")
 			return
 	for k in DB.QUEST:

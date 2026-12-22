@@ -351,6 +351,24 @@ func run():
 				g.scr.close()
 				await wait(.6)
 				await snap("ended_village")
+			"touch":                                 # everything after this is seen as on a phone or a tablet
+				g.touch_mode=true
+				g.density=1.0
+				g.resize()
+			"soft":g.sharpen(float(q[1]))             # soft:0.6 — the world drawn smaller, as on a slow device
+			"dense":                                 # dense:3 — so many pixels to a point, as on a phone
+				g.touch_mode=true
+				g.density=float(q[1])
+				g.resize()
+			"walk_ui":                               # walk_ui:region:x:y — the field with its buttons, and nobody to bump into
+				rich()
+				for k in 90:g.S.calm[q[1]+str(k)]=1.0e9
+				await place(q[1],[int(q[2]),int(q[3])])
+				for f in g.world.foes.duplicate():
+					g.world.foes.erase(f)
+					f.queue_free()
+				await wait(.6)
+				await snap("ui_"+q[1])
 			"throw":                                 # throw:item — something from the bag used in a battle, a few moments of it
 				rich()
 				g.S.bag[q[1]]=1

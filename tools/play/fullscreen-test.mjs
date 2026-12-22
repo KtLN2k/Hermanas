@@ -43,7 +43,11 @@ for(const mode of ['touch','webkit','desktop','denied','standalone','unsupported
   assert.equal(el('splash').hidden,true)
   assert.equal(enters,['touch','webkit','denied'].includes(mode)?1:0)
   assert.equal(locks,['touch','webkit','standalone'].includes(mode)?1:0)
-  if(['unsupported','denied'].includes(mode))assert.equal(el('hint').hidden,false)
+  assert.equal(el('hint').hidden,true)              // nothing covers the opening letter
+  if(['unsupported','denied'].includes(mode)){
+    await api.toggleFullscreen()
+    assert.equal(el('hint').hidden,false)
+  }
   if(['touch','webkit'].includes(mode)){
     await api.toggleFullscreen()
     assert.equal(api.fullscreen,false)

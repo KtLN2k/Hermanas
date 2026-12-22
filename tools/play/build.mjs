@@ -7,8 +7,8 @@ mkdirSync(out,{recursive:true})
 const copy=(source,name)=>copyFileSync(source,join(out,name))
 for(const name of ['index.js','index.audio.worklet.js','index.audio.position.worklet.js']) copy(join(input,name),name)
 for(const name of ['index.html','play.js']) copy(join('tools/play',name),name)
-copy('art/ui/scene_title.webp','cover.webp')
-copy('art/face0.webp','icon.webp')
+copy('tools/play/letter.webp','letter.webp')
+for(const name of ['icon.png','icon_180.png','share.jpg']) copy('art/'+name,name)
 const config=JSON.parse(readFileSync(join(input,'index.html'),'utf8').match(/const GODOT_CONFIG = (\{.+\});/)[1])
 const assets={}
 let bytes=0
@@ -30,5 +30,5 @@ for(const name of ['index.wasm','index.pck']){
 }
 const info={assets,config,megabytes:Math.ceil(bytes/1000000),cloud:option==='--account'}
 writeFileSync(join(out,'files.js'),'window.gameBuild='+JSON.stringify(info)+';\n')
-writeFileSync(join(out,'game.webmanifest'),JSON.stringify({name:'Hermanas · מסע האחיות בעולם החלומות',short_name:'Hermanas',display:'standalone',orientation:'landscape',lang:'he',dir:'rtl',start_url:'./',background_color:'#060b1d',theme_color:'#08142b',icons:[{src:'icon.webp',type:'image/webp',sizes:'any'}]}))
+writeFileSync(join(out,'game.webmanifest'),JSON.stringify({name:'Hermanas · מסע האחיות בעולם החלומות',short_name:'Hermanas',display:'standalone',orientation:'any',lang:'he',dir:'rtl',start_url:'./',background_color:'#07060f',theme_color:'#07060f',icons:[{src:'icon_180.png',type:'image/png',sizes:'180x180'},{src:'icon.png',type:'image/png',sizes:'any'}]}))
 console.log('Web assets:',bytes,'bytes')

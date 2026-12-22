@@ -22,14 +22,14 @@ for(let i=0;i<count;i++){
   files.set(path,{entry:Buffer.from(src.subarray(start,pos)),data:src.subarray(offset,offset+size)})
 }
 assert(files.has('data/maps/bedroom.json') && files.has('art/realm/rig/0_0.json'))
-const keepUI=/^art\/ui\/(box|box_on|box_dim|pill|pill_on|plate|plate_on|white|gear|close|compass_ring|divider|fx_.*)\.png$/
+const keepUI=/^art\/ui\/(box|box_on|box_dim|pill|pill_on|plate|plate_on|white|gear|close|compass_ring|divider|fx_.*)\.png$|^art\/ui\/scene_title\.webp$/
 for(const [name,file] of files){
   if(!name.endsWith('.import') || !name.startsWith('art/')) continue
   const path=name.slice(0,-7)
   const target=file.data.toString().match(/^path="res:\/\/(.+)"$/m)?.[1]
   const tex=files.get(target)
   assert(tex,'Missing texture '+name)
-  if(!path.startsWith('art/realm/') && !keepUI.test(path) && !/^art\/(star|dudu|face0)\.webp$/.test(path)){
+  if(/^art\/realm\/(fx|hd)\//.test(path) || !/^art\/(realm|paper|studio)\//.test(path) && !keepUI.test(path) && !/^art\/(star\.webp|dudu\.webp|petal\.png|icon\.png|world\/idle\d\.png)$/.test(path)){
     files.delete(name)
     files.delete(target)
     continue
@@ -45,6 +45,13 @@ for(const [name,file] of files){
   const header=Buffer.from(data.subarray(0,56))
   header.writeUInt32LE(original.length,52)
   tex.data=Buffer.concat([header,original,data.subarray(56+size)])
+}
+// The old scores and sounds that have a softer twin are never played.
+for(const name of [...files.keys()]){
+  const tune=name.match(/^music\/([a-z_0-9]+)\.wav\.import$/)?.[1]
+  if(!tune || !(files.has(`music/soft/${tune}.wav.import`) || files.has(`music/soft/${tune}.ogg.import`))) continue
+  files.delete(files.get(name).data.toString().match(/^path="res:\/\/(.+)"$/m)[1])
+  files.delete(name)
 }
 const header=Buffer.from(src.subarray(0,base))
 const buffers=[header],index=[Buffer.alloc(4)]

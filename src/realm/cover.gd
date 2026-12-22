@@ -17,7 +17,9 @@ class Layer extends Node2D:
 	var front:=false
 	func _draw():cover.paint(self,front)
 
+var far:Sprite2D             # the same painting, out of focus, behind the edges of a long or a square screen
 var back:Sprite2D
+var soft:ShaderMaterial
 var glow_layer:Layer
 var petal_layer:Layer
 var t=0.0
@@ -26,7 +28,22 @@ var zoom=1.0
 
 func _ready():
 	layer=1
+	far=Sprite2D.new()
+	var im=K.pic(ART).get_image()
+	if im.is_compressed():im.decompress()
+	im.convert(Image.FORMAT_RGB8)
+	im.resize(40,23,Image.INTERPOLATE_LANCZOS)
+	im.resize(480,270,Image.INTERPOLATE_CUBIC)
+	far.texture=ImageTexture.create_from_image(im)
+	far.modulate=Color(.82,.82,.82)
+	far.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	far.position=Vector2(720,405)
+	add_child(far)
 	back=Sprite2D.new()
+	soft=ShaderMaterial.new()
+	soft.shader=Shader.new()
+	soft.shader.code="shader_type canvas_item;\nuniform vec2 fade=vec2(0.0);\nvoid fragment(){vec4 c=texture(TEXTURE,UV);vec2 d=min(UV,1.0-UV);vec2 k=mix(vec2(1.0),smoothstep(vec2(0.0),max(fade,vec2(.0001)),d),step(vec2(.0005),fade));COLOR=vec4(c.rgb,c.a*k.x*k.y);}"
+	back.material=soft
 	back.texture=K.pic(ART)
 	back.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	back.position=Vector2(720,405)
@@ -52,7 +69,11 @@ func _process(dt):
 	# a slow push in over the first seconds, then a breath that never stops
 	var arrive=1.0-pow(1.0-clampf(t/9.0,0,1),3)
 	zoom=lerpf(1.07,1.0,arrive)*(1+.006*sin(t*.21))
-	back.scale=Vector2.ONE*maxf(fill.x,fill.y)*1.01*zoom
+	var cover=maxf(fill.x,fill.y)
+	var whole=minf(cover,minf(fill.x,fill.y)*1.0)
+	back.scale=Vector2.ONE*whole*1.01*zoom
+	far.scale=back.texture.get_size()/far.texture.get_size()*cover*1.04
+	soft.set_shader_parameter("fade",Vector2(.09 if fill.x>whole*1.02 else 0.0,.11 if fill.y>whole*1.02 else 0.0))
 	back.position=Vector2(720+sin(t*.11)*5,405)
 	glow_layer.queue_redraw()
 	petal_layer.queue_redraw()

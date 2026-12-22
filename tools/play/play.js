@@ -40,13 +40,13 @@ function explain() {
   clearTimeout(hintTimer)
   hintTimer = setTimeout(()=>{hint.hidden=true},6500)
 }
-async function immerse() {
+async function immerse(asked = true) {
   if (!full()) {
     const enter = root.requestFullscreen || root.webkitRequestFullscreen
-    if (!enter) return explain()
+    if (!enter) return asked && explain()
     try {
       await enter.call(root)
-    } catch { return explain() }
+    } catch { return asked && explain() }
   }
   try { await screen.orientation?.lock?.('landscape') } catch {}
 }
@@ -63,19 +63,42 @@ function safe(axis) {
   const sides = axis === 'x' ? [style.paddingLeft,style.paddingRight] : [style.paddingTop,style.paddingBottom]
   return Math.max(...sides.map(x=>parseFloat(x)||0)) / Math.max(1,axis === 'x' ? innerWidth : innerHeight)
 }
-byId('landscape').onclick=immerse
+// On a private claude.ai page the backup lives in the reader's own shelf there.
+const hosted = typeof window.claude?.use === 'function'
+const within = (promise, ms) => Promise.race([promise,new Promise((_,no)=>setTimeout(()=>no(Error('Too slow')),ms))])
+async function shelf(action, raw, rev) {
+  const [db,user] = await within(Promise.all([window.claude.use('db'),window.claude.use('user')]),20000)
+  const id = await within(Promise.resolve(user?.id()),10000)
+  if (!db || !id) throw Error('No shelf')
+  const page = db.doc('data/users/'+id+'/journey')
+  const kept = await within(page.get(),15000)
+  if (kept.metadata?.fromCache) throw Error('Not confirmed')
+  const now = kept.exists ? kept.data() : {rev:0,raw:''}
+  if (action !== 'save') return now
+  if (now.rev !== rev) return null
+  const next = {rev:rev+1,raw}
+  await within(page.set(next),15000)
+  return next
+}
 window.Hermanas = {
   get safeX(){return safe('x')},
   get safeY(){return safe('y')},
   get fullscreen(){return full()},
   toggleFullscreen,
-  cloud:files.cloud,
+  cloud:files.cloud || hosted,
   async transfer(id, action, raw, rev, callback) {
     const done = (code, value='', version=0) => callback(id,code,value,version)
     if (action === 'file') return openFile(done)
-    if (!files.cloud) return done('error')
+    if (!files.cloud && !hosted) return done('error')
+    const save = action === 'save'
+    const answer = x => done(save?'saved':action==='check'?'ready':x.rev?'load':'empty',x.raw||'',x.rev)
+    if (hosted) {
+      try {
+        const kept = await shelf(action,raw,rev)
+        return kept ? answer(kept) : done('conflict')
+      } catch { return done('error') }
+    }
     try {
-      const save = action === 'save'
       const response = await nativeFetch('/api/journey',{
         method:save?'PUT':'GET',cache:'no-store',credentials:'same-origin',
         signal:AbortSignal.timeout(25000),
@@ -86,7 +109,7 @@ window.Hermanas = {
       if (!response.ok) return done('error')
       const result = await response.json()
       if (!Number.isSafeInteger(result.rev) || result.rev<0) return done('error')
-      done(save?'saved':action==='check'?'ready':result.rev?'load':'empty',result.raw||'',result.rev)
+      answer(result)
     } catch { done('error') }
   }
 }
@@ -138,16 +161,16 @@ async function start() {
     if (!window.WebAssembly || !window.DecompressionStream || !document.createElement('canvas').getContext('webgl2')) {
       return failed('נדרש דפדפן עדכני עם תמיכה ב־WebGL 2. נסו לפתוח ב־Safari או ב־Chrome.')
     }
-    if (coarse.matches) void immerse()
+    if (coarse.matches) void immerse(false)      // nothing may cover the opening letter
     byId('track').hidden = false
-    message.textContent = 'פותחים את ספר החלומות…'
+    message.textContent = 'פותחים…'
     window.fetch = gameFetch
     const engine = new Engine(files.config)
     await engine.startGame({canvas, onProgress(current,total){
       if (!play.hidden) return
       const p = total ? Math.min(100,Math.floor(current*100/total)) : 0
       byId('light').style.width = p+'%'
-      message.textContent = p>=100 ? 'פותחים את המחברת…' : 'טוענים את עולם החלומות · '+p+'%'
+      message.textContent = p>=100 ? 'עוד רגע…' : p+'%'
     },onExit:()=>failed('המשחק נסגר. אפשר להיכנס שוב.')})
     window.fetch = nativeFetch
     byId('splash').hidden = true
@@ -158,4 +181,5 @@ async function start() {
   }
 }
 play.onclick=start
+byId('letter').onclick=e=>{if(e.target!==play)play.click()}     // the letter itself opens too
 message.textContent='בהפעלה הראשונה ייטענו כ־'+files.megabytes+' מ״ב'

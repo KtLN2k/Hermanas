@@ -6,15 +6,23 @@ Use Godot 4.8 stable with its matching Web export templates and Node.js 24. From
 mkdir -p ../build
 godot --headless --import
 godot --headless --export-release Web ../build/index.html
-node tools/play/pack.mjs ../build/index.pck ../build/game.pck
+node tools/play/pack.mjs ../build/index.pck ../build/fat.pck
+python3 tools/play/slim.py ../build/fat.pck ../build/game.pck
 node tools/play/build.mjs ../build ../web
 node tools/play/test.mjs ../build ../web
 node tools/play/fullscreen-test.mjs
+node tools/play/shelf-test.mjs
+godot --headless --fixed-fps 60 --script res://tests/studio.gd
 godot --headless --fixed-fps 60 --script res://tests/dawn.gd
 godot --headless --fixed-fps 60 --script res://tests/portable.gd
+godot --headless --fixed-fps 60 --script res://tests/screens.gd
 ```
 
-Serve the resulting web directory over HTTPS. Use the root URL. The browser fetches the pack after the player presses the start button. The illustration is the original scene_title.webp. The pack step targets the 4.8 v4 format, reuses source WebP bytes, keeps imported mip levels and removes art used only by earlier scenes. Verify the allowlist when adding art outside art/realm. The web shell requires WebGL 2 and DecompressionStream. IndexedDB stores local saves. The installed shortcut requires network access.
+Serve the resulting web directory over HTTPS. Use the root URL. The browser fetches the pack after the player presses the start button. The opening page is the closed Katalan Studio letter (letter.webp, a picture of the game's own intro at 0.7 seconds). Inside the browser the intro starts at that same moment, so the page and the game join without a jump. Render it again if studio.gd changes. The pack step targets the 4.8 v4 format, reuses source WebP bytes, keeps imported mip levels and removes art used only by earlier scenes, the painted effect sheets that the paper look never shows and WAV music that has a compressed twin. slim.py (needs Python with Pillow) recompresses mip copies and PNG drawings to high quality WebP and keeps the original wherever the difference would pass 38 dB for small copies or 42 dB for drawings. Together they take the pack from 154 MB to 79 MB. Verify the allowlist when adding art outside art/realm and art/paper. The pack can be checked without the export templates: `godot --headless --export-pack Web ../build/index.pck`, run pack.mjs and slim.py, then `godot --main-pack ../build/game.pck`. On an upright phone the opening page is turned by CSS and the game turns itself (`resize()` in game.gd). For link previews replace share.jpg in index.html with the full address of the site. The web shell requires WebGL 2 and DecompressionStream. IndexedDB stores local saves. The installed shortcut requires network access.
+
+## A private claude.ai page
+
+The same files run as a private claude.ai artifact. Where `window.claude.use` exists, play.js keeps the account backup in the reader's own shelf (`data/users/<id>/journey`), so the page must declare the capabilities `db`, `user` and `ui`. Leave out share.jpg and game.webmanifest there. At most 64 MiB can be sent in one call, so publish the .bin files in parts. `shelf-test.mjs` checks saving, reading, a conflict and failures.
 
 ## Optional account backup
 

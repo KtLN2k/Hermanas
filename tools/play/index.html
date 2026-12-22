@@ -4,44 +4,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#08142b">
+<meta name="theme-color" content="#07060f">
 <title>Hermanas · מסע האחיות בעולם החלומות</title>
-<link rel="icon" href="icon.webp">
-<link rel="apple-touch-icon" href="icon.webp">
+<meta name="description" content="אביה מתעוררת לבדה בתוך ספר. שלוש אחיות, תוכי אחד וארבעה חברים בממלכת החלומות.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hermanas: מסע האחיות בעולם החלומות">
+<meta property="og:description" content="אביה מתעוררת לבדה בתוך ספר, ויוצאת למצוא את האחיות שלה.">
+<meta property="og:image" content="share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon_180.png">
 <link rel="manifest" href="game.webmanifest">
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#060b1d;color:#fff3d3;font:16px Arial,sans-serif;overscroll-behavior:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07060f;color:#fff3d3;font:16px Arial,sans-serif;overscroll-behavior:none}
 [hidden]{display:none!important}
 canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;direction:ltr}
-main{position:fixed;inset:0;background:radial-gradient(ellipse at center,#18355a 0%,#030818 97%);display:grid;place-items:center;user-select:none}
-main:before{content:"";position:absolute;inset:-25px;background:center/cover url(cover.webp);filter:blur(22px) brightness(.48)}
-section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size;background:center/cover url(cover.webp);box-shadow:0 0 55px 8px #0008}
-section:before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 26% 16% at 26% 76%,#071126ad,transparent)}
-#gate{position:absolute;left:5%;width:42%;top:74%;transform:translateY(-50%);text-align:center;text-shadow:0 2px 4px #000,0 1px 12px #000}
-button{color:#fff1cb;border:2px solid #ffe0a1;font:700 clamp(17px,2.1cqw,36px) Arial;min-height:44px;min-width:20cqw;padding:.92cqw 2.7cqw;border-radius:100px;cursor:pointer;background:linear-gradient(#233f68,#111c43);box-shadow:inset 0 0 0 3px #192340,inset 0 0 0 4px #f6ca7980,0 3px 0 #7d5127,0 5px 20px #08091ba8;text-shadow:0 1px 3px #000;transition:filter .18s}
+main{position:fixed;inset:0;background:#07060f;display:grid;place-items:center;user-select:none;-webkit-user-select:none}
+/* The closed letter of Katalan Studio. The game opens the very same letter, in the same place. */
+section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size;cursor:pointer;background:center/100% 100% url(letter.webp)}
+#gate{position:absolute;left:20%;width:60%;top:90%;transform:translateY(-50%);text-align:center;text-shadow:0 2px 4px #000,0 1px 12px #000}
+button{color:#fff1cb;border:2px solid #fff9ea;font:700 clamp(16px,1.9cqw,34px) Arial;min-height:44px;min-width:20cqw;padding:.5cqw 2.7cqw;border-radius:100px;cursor:pointer;background:#5b26be;box-shadow:0 4px 0 #2c1168,0 8px 18px #0009;text-shadow:0 1px 3px #000;transition:filter .18s}
 button:focus-visible,button:hover{filter:brightness(1.25);outline:2px solid #ffefbb;outline-offset:4px}
 button:active{transform:translateY(2px)}
-button:before,button:after{content:"✦";font-size:70%;margin:0 1cqw;color:#ffd789}
-p{font-weight:bold;font-size:clamp(13px,1.25cqw,22px);margin:1.2cqw 0 0;line-height:1.45}
-#track{margin:auto;width:68%;height:clamp(10px,1cqw,17px);background:#081832;border:1px solid #ffdfa0;border-radius:20px;padding:2px;box-shadow:0 0 14px #021025}
-#light{height:100%;width:0;background:linear-gradient(90deg,#db8a37,#fff6b6);box-shadow:0 0 10px #ffdd85;border-radius:20px;transition:width .2s}
+p{font-weight:bold;font-size:clamp(12px,1.2cqw,21px);margin:.7cqw 0 0;line-height:1.35}
+#track{margin:auto;width:46%;height:clamp(10px,1cqw,17px);background:#17122e;border:1px solid #7c5fd0;border-radius:20px;padding:2px}
+#light{height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#facc15);box-shadow:0 0 10px #a78bfa;border-radius:20px;transition:width .2s}
 #safe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
-#rotate{display:none;position:fixed;inset:0;place-content:center;text-align:center;background:#060b1dec;gap:1rem;padding:10vw;z-index:3}
-#rotate strong{font-size:clamp(22px,5vw,36px)}
-#rotate p{font-size:17px}
-#rotation{margin:auto;width:98px;height:58px;transform:rotate(-12deg);border:4px solid #ffdd93;border-radius:12px;box-shadow:0 0 28px #f2a94b4d;background:center/cover url(cover.webp)}
 #hint{position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:84vw;background:#090f28f5;border:1px solid #dbb871;border-radius:18px;padding:10px 20px;text-align:center;z-index:4;pointer-events:none}
-@media(orientation:portrait) and (any-pointer:coarse){#rotate{display:grid}#gate{top:78%;left:2%;width:46%}button{font-size:16px}}
+/* An upright phone: the opening is turned like the game itself, for whoever holds it on its side. */
+@media(orientation:portrait) and (any-pointer:coarse){section{width:min(100dvh,177.77778vw);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(90deg)}}
 #picker{position:fixed;inset:0;display:grid;place-content:center;gap:22px;background:#08142bec}
 </style>
 </head>
 <body>
 <canvas id="canvas" tabindex="0" aria-label="מסע האחיות" oncontextmenu="event.preventDefault()"></canvas>
 <main id="splash">
-<section aria-label="Hermanas · מסע האחיות בעולם החלומות">
+<section id="letter" aria-label="Katalan Studio">
 <div id="gate">
-<button id="play" autofocus>כניסה למשחק</button>
+<button id="play" autofocus>לפתוח את המכתב</button>
 <div id="track" hidden><div id="light"></div></div>
 <p id="message" role="status" aria-live="polite"></p>
 </div>
@@ -49,7 +52,6 @@ p{font-weight:bold;font-size:clamp(13px,1.25cqw,22px);margin:1.2cqw 0 0;line-hei
 </section>
 </main>
 <div id="safe"></div>
-<div id="rotate" role="status"><span id="rotation" aria-hidden="true"></span><strong>סובבו את המכשיר לרוחב</strong><p>כך תוכלו לראות את כל האחיות ולהגיע לכפתורי המשחק בשתי ידיים.</p><button id="landscape">מסך מלא לרוחב</button></div>
 <p id="hint" role="status" hidden></p>
 <div id="picker" hidden><button id="choose">בחירת קובץ שמירה</button><button id="cancel">ביטול</button></div>
 <noscript>יש להפעיל JavaScript בדפדפן כדי לשחק</noscript>

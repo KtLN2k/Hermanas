@@ -114,7 +114,7 @@ func atmosphere(screen:Rect2):
 	if g.mode!="field" or not CLIMATE.has(biome):return
 	var glow=K.pic("res://art/ui/fx_glow.png")
 	var clear=(1-rain)*(1-evening)
-	if biome in ["meadow","jungle","beach","snow","desert","temple"] and clear>.01:
+	if biome in ["meadow","jungle","beach","snow","desert","temple"] and clear>.01 and not g.thrifty:
 		var x=180+1080*smoothstep(.0,.54,clock()/DAY)
 		var light=Color("#ffcd86").lerp(Color("#fff4ce"),1-dusk)
 		draw_texture_rect(glow,Rect2(x-660,-425,1320,985),false,Color(light,.21*clear))
@@ -137,7 +137,7 @@ func _draw():
 	atmosphere(screen)
 	if rain>.001:
 		draw_rect(screen,Color(.09,.19,.36,.16*rain))
-		for i in (36 if g.conf.reduce else drops.size()):
+		for i in (36 if g.conf.reduce or g.thrifty else drops.size()):
 			var d=drops[i]
 			var tail=Vector2(5*wind,17)*d[1]
 			draw_line(d[0]-tail,d[0],Color(.76,.9,1,.37*rain*d[1]),1.4*d[1],true)
@@ -148,7 +148,7 @@ func _draw():
 				draw_arc(Vector2.ZERO,2+u*12,0,TAU,12,Color(.81,.94,1,.46*rain*(1-u)),2,true)
 				draw_set_transform(Vector2.ZERO)
 	var glow=K.pic("res://art/ui/fx_glow.png")
-	for i in (bits.size()/3 if g.conf.reduce else bits.size()):
+	for i in (bits.size()/3 if g.conf.reduce or g.thrifty else bits.size()):
 		var b=bits[i]
 		var s=b[2]
 		match kind:

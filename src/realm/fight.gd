@@ -1337,7 +1337,9 @@ func paint(u):
 	for v in alive(1):
 		var p=glass(v.node.position+Vector2(0,-v.tall-18))
 		var w=250.0 if v.boss else 132.0
-		if v.boss:p=Vector2(300,150)
+		if v.boss:
+			u.lens(true)
+			p=Vector2(300,150)-g.extra
 		if v.boss:w=440
 		if not v.boss:
 			var l=maxf(w,u.width(v.name,17))+26
@@ -1355,9 +1357,10 @@ func paint(u):
 			var counter="כוח %s"%DB.EL_NAME[v.weak]+(" בתזמון טוב" if needs_timing() else "")
 			var hint="השומר יאבד את התור הבא" if charge.broken else counter+(" או פגיעה מושלמת נוספת" if charge.precise else " או שתי פגיעות מושלמות")
 			if not charge.broken and not charge.braced:hint+="  ·  הגנה קבוצתית "+("35%" if needs_timing() else "60%")
-			u.card(Rect2(46,202,508,76),Color(.04,.055,.17,.93),tint,2,14)
-			u.say(title,Vector2(300,224),21,tint,0,476)
-			u.say(hint,Vector2(300,253),18,PALE,0,478)
+			u.card(Rect2(Vector2(46,202)-g.extra,Vector2(508,76)),Color(.04,.055,.17,.93),tint,2,14)
+			u.say(title,Vector2(300,224)-g.extra,21,tint,0,476)
+			u.say(hint,Vector2(300,253)-g.extra,18,PALE,0,478)
+		if v.boss:u.lens(false)
 	for v in units:
 		var sel=menu in ["foe","ally"] and v in list
 		if not sel:continue
@@ -1365,9 +1368,9 @@ func paint(u):
 		var on=u.hot("u%d"%units.find(v)) or is_same(pick,v) and u.over==null
 		u.pic("res://art/ui/fx_ring.png",u.square(glass(v.node.position+Vector2(0,-6)),10))
 		var c=glass(v.node.position+Vector2(0,-8))
-		u.draw_set_transform(c,0,Vector2(1,.36))
+		u.turned(c,0,Vector2(1,.36))
 		u.draw_arc(Vector2.ZERO,(86 if not v.get("boss",false) else 150)+4*sin(t*6),0,TAU,48,Color(1,.85,.4,1 if on else .5),7 if on else 4,true)
-		u.draw_set_transform(Vector2.ZERO)
+		u.rest()
 		if on:
 			var y=p.y-v.tall*.62+sin(t*6)*6
 			u.draw_colored_polygon(PackedVector2Array([Vector2(p.x-17,y-22),Vector2(p.x+17,y-22),Vector2(p.x,y+4)]),Color("#ffd65c"))
@@ -1392,8 +1395,10 @@ func paint(u):
 		if w.s.is_valid_int():u.sticker(at,size*.55+u.width(w.s,size)*.42,Color(1,.97,.87,a),w.t*.3)
 		else:u.sheet(Rect2(at-Vector2(u.width(w.s,size)*.5+13,size*.72),Vector2(u.width(w.s,size)+26,size*1.44)),Color(1,.98,.92,a),6,5)
 		u.say(w.s,at,size,Color(w.c if w.c.s>.1 else Color("#e0486a"),a))
+	u.lens(true)
 	order(u)
 	cards(u)
+	u.lens(false)
 	if call[1]>0:
 		var a=minf(1,call[1]*3)*minf(1,(1.7-call[1])*8)
 		if call[2].begins_with("skill/"):       # the card she plays, laid on the table
@@ -1405,18 +1410,20 @@ func paint(u):
 		if not call_card:u.nine("pill",r,a)
 		if call[2]!="" and not call_card:u.pic(call[2],u.square(Vector2(r.end.x-58,r.get_center().y),56),Color(1,1,1,a))
 		if not call_card:u.say(call[0],r.get_center()-Vector2(26 if call[2]!="" else 0,0),32,Color(1,.93,.7,a))
+	u.lens(true)
 	if menu!="" and now!=null:
 		commands(u,list,pick)
 		var block=resistance(now.who)
 		if block>0 and not alive(1).is_empty() and not alive(1)[0].st.has("mark"):
 			var el=DB.EL_NAME[DB.BOSS[spec.boss][1]]
-			u.card(Rect2(46,285,508,60),Color(.04,.055,.17,.9),Color("#9fc4e8"),1,12)
-			u.say("שריון השומר סופג %d%% מול הנשק של %s"%[block,now.name],Vector2(300,303),18,GOLD,0,470)
-			u.say("כוח %s, סימון או חדירה עוקפים את השריון"%el,Vector2(300,328),17,PALE,0,470)
-	u.slot("auto",Rect2(22,20,58,58),"loot/b22.webp",Color("#ffd65c") if auto else Color("#6a7098"),func():
+			u.card(Rect2(Vector2(46,285)-g.extra,Vector2(508,60)),Color(.04,.055,.17,.9),Color("#9fc4e8"),1,12)
+			u.say("שריון השומר סופג %d%% מול הנשק של %s"%[block,now.name],Vector2(300,303)-g.extra,18,GOLD,0,470)
+			u.say("כוח %s, סימון או חדירה עוקפים את השריון"%el,Vector2(300,328)-g.extra,17,PALE,0,470)
+	u.slot("auto",Rect2(22-g.extra.x,20-g.extra.y,58,58),"loot/b22.webp",Color("#ffd65c") if auto else Color("#6a7098"),func():
 		auto=not auto
 		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","החבורה תחליט לבד. לחיצה נוספת מחזירה לך את השליטה."]})
-	u.slot("fast",Rect2(88,20,58,58),"loot/c17.webp",Color("#ffd65c") if fast else Color("#6a7098"),func():fast=not fast,{"sel":fast,"tip":["קצב מהיר","הקרב רץ מהר יותר."]})
+	u.slot("fast",Rect2(88-g.extra.x,20-g.extra.y,58,58),"loot/c17.webp",Color("#ffd65c") if fast else Color("#6a7098"),func():fast=not fast,{"sel":fast,"tip":["קצב מהיר","הקרב רץ מהר יותר."]})
+	u.lens(false)
 	if over=="win":spoils(u)
 func tricks(u,v,at:Vector2,side:int):
 	var x=at.x
@@ -1435,10 +1442,11 @@ func order(u):
 	var q=line(8)
 	if now!=null and not q.is_empty() and not is_same(q[0],now):q.push_front(now)
 	var w=q.size()*54+26
-	u.card(Rect2(720-w*.5,14,w,62),Color(.04,.06,.2,.78),Color("#b8935a"),1,31)
+	var top=-g.extra.y
+	u.card(Rect2(720-w*.5,14+top,w,62),Color(.04,.06,.2,.78),Color("#b8935a"),1,31)
 	for i in mini(8,q.size()):
 		var v=q[i]
-		var p=Vector2(720+w*.5-40-i*54,45)
+		var p=Vector2(720+w*.5-40-i*54,45+top)
 		var r=24.0 if i>0 else 27.0
 		if v.side==0:u.face(v.who,p,r-3,i==0)
 		else:
@@ -1452,7 +1460,7 @@ func cards(u):
 	for at in crew.size():
 		var v=crew[at]
 		var i=v.who
-		var r=Rect2(1420-(at+1)*(wide+(10 if crew.size()<4 else 6)),706,wide,92)
+		var r=Rect2(1420-(at+1)*(wide+(10 if crew.size()<4 else 6))+g.extra.x,706+g.extra.y,wide,92)
 		var on=is_same(now,v)
 		u.card(r,Color(.05,.07,.22,.9),Color("#ffd65c") if on else Color("#7a6a52"),3 if on else 1,18,Color(1,.8,.4,.35) if on else Color(0,0,0,.4),12 if on else 5)
 		u.face(i,Vector2(r.end.x-44,r.get_center().y),34,on,v.hp<=0)
@@ -1461,34 +1469,37 @@ func cards(u):
 		u.bar(Rect2(r.position.x+14,r.position.y+33,wide-104,15),v.hp/v.max,Color("#f0566c"),"%d / %d"%[int(v.hp),int(v.max)],v.ghost)
 		u.bar(Rect2(r.position.x+14,r.position.y+56,wide-104,12),v.mp/v.mmax,Color("#4d9cf0"),"%d / %d"%[int(v.mp),int(v.mmax)])
 		tricks(u,v,Vector2(r.position.x+wide-90,r.position.y+82),1)
-	var b=Rect2(640,690,0,0)
 	var full=g.S.bond>=1
-	u.bar(Rect2(1170-12,682,250,11),g.S.bond,Color("#ff7fb8") if not full else Color(1,.75+.2*sin(t*8),.4))
-	u.strip(Rect2(1050,672,104,28),Color("#fff3cf"))
-	u.say("קשר הלב",Vector2(1148,687),16,Color("#ffb3d4") if not full else GOLD,1)
+	u.bar(Rect2(1158+g.extra.x,682+g.extra.y,250,11),g.S.bond,Color("#ff7fb8") if not full else Color(1,.75+.2*sin(t*8),.4))
+	u.strip(Rect2(1050+g.extra.x,672+g.extra.y,104,28),Color("#fff3cf"))
+	u.say("קשר הלב",Vector2(1148+g.extra.x,687+g.extra.y),16,Color("#ffb3d4") if not full else GOLD,1)
 func commands(u,list:Array,pick):
 	var who=now.who
 	var icons=["gear/%d_%d_5.webp"%[who,int(g.S.party[who].eq[5][0])],"skill/%d_0.webp"%who,"loot/b21.webp","loot/b30.webp","res://art/star.webp","loot/a14.webp"]
 	if menu=="main" or menu in ["foe","ally"]:
+		var two=1440+g.extra.x*2<1410          # on a phone the six stand in two rows
+		var o=Vector2(-g.extra.x-(300 if two else 0),g.extra.y-(10 if two else 0))
 		for i in CMD.size():
 			var c=CMD[i]
 			var ok=c[0]!="bond" or g.S.bond>=1
 			if c[0]=="flee" and spec.has("boss"):ok=false
 			if c[0]=="item" and pack().is_empty():ok=false
-			var r=Rect2(530-i*100,690,84,84)
+			var r=Rect2(o.x+530-(i%3 if two else i)*100,o.y+690-(116 if two and i<3 else 0),84,84)
 			var on=menu=="main" and cursor==i and u.over==null
 			u.slot("cmd%d"%i,r,icons[i],Color(DB.TINT[who]) if ok else Color("#555a78"),func():
 				menu="main"
 				choose(c[0]),{"sel":on or u.hot("cmd%d"%i) or menu!="main" and act.get("k","")==c[0],"a":1.0 if ok else .35})
 			u.badge(Vector2(r.get_center().x,r.end.y+13),c[1],21,Color("#fffaed") if ok else Color("#e6dccb"))
 		var s="מה %s עושה?"%now.name if menu=="main" else "על מי?" if menu=="foe" else "למי?"
-		u.strip(Rect2(596-u.width(s,21)-34,646,u.width(s,21)+34,38),Color("#fff3cf"))
-		u.say(s,Vector2(579,664),21,GOLD,1)
-		if menu!="main":u.button("undo",Rect2(60,648,130,40),"חזרה",func():back(),{"size":17})
+		if two:o.y-=116
+		u.strip(Rect2(o.x+(620 if two else 596)-u.width(s,21)-34,o.y+646,u.width(s,21)+34,38),Color("#fff3cf"))
+		u.say(s,Vector2(o.x+(603 if two else 579),o.y+664),21,GOLD,1)
+		if menu!="main":u.button("undo",Rect2(o.x+(326 if two else 60),o.y+(640 if two else 648),130,48 if two else 40),"חזרה",func():back(),{"size":17})
 		return
 	var r=Rect2(26,412,612,382) if menu=="skill" else Rect2(26,440,612,352)
+	r.position+=Vector2(-g.extra.x,g.extra.y)
 	u.window(r,"הכוחות של "+now.name if menu=="skill" else "התיק")
-	u.button("undo",Rect2(r.position.x+18,r.position.y+22,110,38),"חזרה",func():back(),{"size":16})
+	u.button("undo",Rect2(r.position.x+18,r.position.y+16,118,46),"חזרה",func():back(),{"size":16})
 	var show=pick
 	for i in mini(12,list.size()):
 		var x=list[i]

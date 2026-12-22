@@ -33,6 +33,30 @@ func run():
 	f.close()
 	g.S=g.fresh()
 	check(g.restore() and g.S.party.size()==DB.HEROES and g.joined()==[0,1,2] and g.team()==[0,1,2] and int(g.S.party[1].lv)==9,"an older journey opens with three sisters")
+	# while Avia is alone, a sister who has not been found yet says nothing
+	g.S=g.fresh()
+	g.S.joined=[2]
+	g.S.team=[2]
+	g.S.lead=2
+	for kind in ["well","well","sword","sword","book"]:
+		g.talk=[]
+		g.use({"kind":kind,"p":Vector2.ZERO})
+		check(not g.talk.is_empty() and g.talk.all(func(q):return str(q[0])=="2"),"alone at the "+kind)
+		if kind=="sword":g.S.flags["sword"]=1
+	for k in g.DB.MEET:
+		g.talk=[]
+		g.S.quests={k:0}
+		g.chat(int(g.DB.QUEST[k][4]))
+		check(not g.talk.is_empty() and g.talk.all(func(q):return str(q[0]).length()>1 or str(q[0])=="2"),"alone with the errand "+k)
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
+	g.talk=[]
+	g.S.flags={}
+	g.S.quests={}
+	g.use({"kind":"well","p":Vector2.ZERO})
+	check(str(g.talk[0][0])=="1","together, Arbel looks into the well")
+	g.talk=[]
+	g.talk_done=Callable()
 	# the rules of the team
 	g.S.joined=[0,1,2,3,4,5,6]
 	g.set_team([2,3,4,6])

@@ -55,6 +55,7 @@ var duel_token=null
 var duel_cards=[]
 var back_mat
 var floor_mat
+var desk:Node3D             # the open page of a battle
 var pools={}
 var look_at_=Vector3.ZERO
 var turn_page=0.0
@@ -186,7 +187,16 @@ func canvas_scale()->Vector2:
 func project(p:Vector2,h:=0.0)->Vector2:
 	var q=at3(p,h)
 	if eye.is_position_behind(q):return Vector2(-9999,-9999)
-	return eye.unproject_position(q)
+	return onpage(eye.unproject_position(q))
+## The page may be turned on an upright phone, but the camera only knows the glass itself.
+func onpage(p:Vector2)->Vector2:return get_viewport().global_canvas_transform.affine_inverse()*p
+## A camera that sees `fov` from the top of the page to its bottom, whichever way the page is held.
+func aim_eye(at:Vector3,fov:float):
+	eye.look_at(at)
+	eye.keep_aspect=Camera3D.KEEP_WIDTH if g.sideways else Camera3D.KEEP_HEIGHT
+	eye.fov=fov
+	if g.sideways:eye.rotate_object_local(Vector3.BACK,PI*.5)
+## (The rays of a camera already follow the turn of the page by themselves; `unproject_position` does not.)
 func unproject(p:Vector2)->Vector2:
 	var o=eye.project_ray_origin(p)
 	var d=eye.project_ray_normal(p)
@@ -299,7 +309,7 @@ func walk(dt):
 						c.set_meta("a",b)
 						c.put("fade",b)
 				continue
-			if n is Actor and t-born>2 and absf(n.position.x-look_at_.x/U)>1150:continue
+			if n is Actor and t-born>2 and absf(n.position.x-look_at_.x/U)>maxf(1150,480*g.view_size.x/g.view_size.y+250):continue
 			follow(c,n,dt)
 			if n is Sprite2D and n.has_meta("kind") and t-born>3.2 and not n.get_meta("kind") in MOVING:c.set_meta("still",n.modulate.a)
 	for id in shown.keys():
@@ -315,9 +325,8 @@ func walk(dt):
 	var far=13.2 if room else 14.6
 	var fit=maxf(1.0,(1440.0/810.0)/maxf(.6,g.view_size.x/g.view_size.y))
 	var high=deg_to_rad(50.0 if room else 40.0)
-	eye.fov=29
 	eye.position=aim+Vector3(0,sin(high),cos(high))*far*minf(fit,1.35)
-	eye.look_at(aim+Vector3(0,.35,0))
+	aim_eye(aim+Vector3(0,.35,0),29)
 func rise(c)->float:return spring((t-c.get_meta("b")-c.get_meta("d")-.12)*1.15)
 ## Which cut-out stands for this flat thing.
 func make(n):
@@ -625,8 +634,10 @@ func lay(f):
 	duel_cards.clear()
 	born=t
 	for n in [f,f.stage,f.cast]:veil(n)
-	for i in 5:block(duel,Vector3(0,-.04-i*.05,.6),Vector3(17.0+i*.05,.045,9.4+i*.05),Color("#fbf1dc") if i%2==0 else Color("#dccfb2"))
-	block(duel,Vector3(0,-.42,.6),Vector3(18.2,.24,10.4),Color("#5c4480"))
+	desk=Node3D.new()
+	duel.add_child(desk)
+	for i in 5:block(desk,Vector3(0,-.04-i*.05,.6),Vector3(17.0+i*.05,.045,9.4+i*.05),Color("#fbf1dc") if i%2==0 else Color("#dccfb2"))
+	block(desk,Vector3(0,-.42,.6),Vector3(18.2,.24,10.4),Color("#5c4480"))
 	block(duel,Vector3(0,-.62,0),Vector3(90,.1,90),Color("#574273"))
 	env.background_color=Color("#775590")
 	var art=f.bg.texture
@@ -648,7 +659,7 @@ func lay(f):
 	floor_mat.set_shader_parameter("art",ImageTexture.create_from_image(fl))
 	low.material_override=floor_mat
 	low.position=Vector3(0,0,.55)
-	duel.add_child(low)
+	desk.add_child(low)
 	var bk=im.get_region(Rect2i(0,0,im.get_width(),int(h*line)))
 	bk.generate_mipmaps()
 	var wall=cut(duel,ImageTexture.create_from_image(bk),Vector2(16.4,4.75))
@@ -717,9 +728,10 @@ func battle(dt):
 	var z=f.zoom
 	var aim=Vector3(0,1.42,.15).lerp(duel3(f.eye,f.eye.y*0+90),clampf((z-1.0)*1.7,0,.62))
 	var fit=maxf(1.0,(1440.0/810.0)/maxf(.6,g.screen.size.x/g.screen.size.y))
-	eye.fov=36.0*minf(fit,1.4)
+	desk.scale.z=1.08+(fit-1)*1.35         # a square screen sees further down: the page reaches there too
+	desk.position.z=-3.75*(1-desk.scale.z)
 	eye.position=Vector3(0,4.75,12.3).lerp(aim+Vector3(0,2.6,8.2),clampf((z-1.0)*1.5,0,.7))+Vector3(sin(t*83),cos(t*67),0)*f.shake*.006
-	eye.look_at(aim)
+	aim_eye(aim,rad_to_deg(2*atan(tan(deg_to_rad(18))*minf(fit,3.2))))
 ## Turns a place in the flat battle into the theatre: over the nearest figure's feet.
 func duel_spot(p:Vector2)->Vector3:
 	var best=null
@@ -733,7 +745,7 @@ func duel_spot(p:Vector2)->Vector3:
 			best=n
 	if best==null or cost>260:return duel3(Vector2(p.x,560),maxf(0,560-p.y))
 	return duel3(Vector2(p.x,best.y),maxf(0,best.y-p.y)*1.06)
-func glass(p:Vector2)->Vector2:return g.glass.affine_inverse()*eye.unproject_position(duel_spot(p))
+func glass(p:Vector2)->Vector2:return g.glass.affine_inverse()*onpage(eye.unproject_position(duel_spot(p)))
 
 # ------------------------------------------------------------------ scraps: every effect in the game
 const TONE={"fire":["flame_amber","flame_red","spark_gold"],"light":["star_gold","star_pale","spark_gold"],"ice":["crystal_ice","spark_ice","star_blue"],"shadow":["star_violet","moon_violet","spark_violet"],"rose":["petal_rose","heart_rose","petal_rose"],"nature":["leaf_green","leaf_green","leaf_amber"],"wind":["leaf_sea","spark_white","leaf_sea"]}

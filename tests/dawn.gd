@@ -11,6 +11,8 @@ func check(ok,what:String):
 		print("BAD ",what)
 func frames(n:int):
 	for i in n:await process_frame
+## Where something pinned to a corner of the screen is on the page (a small screen enlarges it).
+func pinned(p:Vector2,side:=-1.0)->Vector2:return (p+Vector2(side*g.hud_extra.x,g.hud_extra.y)-Vector2(720,405))*g.hud+Vector2(720,405)
 func touch(at:Vector2,down:bool,index:=0):
 	var e=InputEventScreenTouch.new()
 	e.index=index
@@ -76,9 +78,9 @@ func run():
 			if z.id in ["jump","mmenu","p0","p2","mbag","mini"]:
 				var bounds=Rect2(Vector2(45,15),size-Vector2(90,30)).grow(.1)
 				check(bounds.encloses(g.glass*z.r),"safe area "+z.id)
-		var p=Vector2(174,640)+g.left_pad
+		var p=pinned(Vector2(174,640))
 		touch(p,true)
-		check(g.stick_id==0 and p.distance_to(g.stick_from)<.1,"thumb position")
+		check(g.stick_id==0 and g.hudded(p).distance_to(g.stick_from)<.1,"thumb position")
 		touch(p,false)
 		press("mhero")
 		await frames(5)

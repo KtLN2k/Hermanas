@@ -152,6 +152,7 @@ func hud(u):
 	if g.talk.size()>0 or name!="":return
 	pinned(u)
 	way(u)
+	u.lens(true)
 	if g.touch_mode:
 		touch_pad(u,w)
 	elif not w.m.safe and w.m.biome!="room":
@@ -162,6 +163,7 @@ func hud(u):
 		var r=Rect2(720-l*.5,(603 if g.touch_mode else 694)+g.extra.y,l,74 if g.touch_mode else 56)
 		u.button("near",r,s,func():w.touch(w.near) if w.near else null,{"size":24,"sel":true})
 		if not g.touch_mode:u.say("רווח",Vector2(720,762+g.extra.y),15,SOFT)
+	u.lens(false)
 	if g.banner[1]>0:
 		var a=minf(1,g.banner[1]*1.5)*minf(1,(3.2-g.banner[1])*2.5)
 		var l=u.width(g.banner[0],44)+130
@@ -180,9 +182,10 @@ func pinned(u):
 	if b.zones.is_empty() or Engine.get_process_frames()%7==0 or b.over!=u.over:
 		b.over=u.over
 		b.t=u.t
-		var full=Vector2i(g.get_viewport().get_screen_transform().get_scale()*g.view_size)
+		var full=Vector2i(g.get_viewport().get_screen_transform().get_scale().abs()*g.view_size)
 		if v.size!=full and full.x>8:v.size=full
 		b.transform=Transform2D(0,Vector2.ONE*(float(v.size.x)/g.view_size.x),0,Vector2.ZERO)*g.glass
+		v.oversampling_override=b.transform.x.x*g.hud
 		b.queue_redraw()
 		v.render_target_update_mode=SubViewport.UPDATE_ONCE
 	u.draw_texture_rect(v.get_texture(),g.screen,false)
@@ -1163,9 +1166,9 @@ func journal(u):
 			var b=DB.BOSS_OF[DB.REGION[i]]
 			u.card(r,Color("#1f2a66") if ok else Color(.05,.07,.2,.9),GOLD if ok else Color("#4c4a6a"),2 if ok else 1,16)
 			u.star(Vector2(r.end.x-62,r.get_center().y-8),40,Color("#ffd65c") if ok else Color("#343b6b"),sin(u.t+i)*.08)
-			u.say(DB.REGION_NAME[DB.REGION[i]],Vector2(r.end.x-122,r.position.y+48),23,GOLD if ok else SOFT,1)
-			u.say(DB.BOSS[b][0] if ok else "עוד מחכה",Vector2(r.end.x-122,r.position.y+84),19,PALE if ok else SOFT,1)
-			u.say("פרס: "+DB.SET_NAME[DB.TIER[i+1]],Vector2(r.end.x-122,r.position.y+116),16,SOFT,1)
+			u.say(DB.REGION_NAME[DB.REGION[i]],Vector2(r.end.x-122,r.position.y+48),23,GOLD if ok else SOFT,1,140 if ok else 0)
+			u.say(DB.BOSS[b][0] if ok else "עוד מחכה",Vector2(r.end.x-122,r.position.y+84),19,PALE if ok else SOFT,1,140 if ok else 0)
+			u.say("פרס: "+DB.SET_NAME[DB.TIER[i+1]],Vector2(r.end.x-122,r.position.y+116),16,SOFT,1,140 if ok else 0)
 			if ok:u.pic("boss/%d.webp"%b,Rect2(r.position+Vector2(4,24),Vector2(140,140)))
 ## Everyone's own story: whose, where it stands, and a button that turns the arrow to it.
 func stories(u):
@@ -1524,27 +1527,29 @@ func menu(u):
 			g.conf[q[1]]=v
 			g.store_conf())
 		y+=51
-	for q in [["פחות תנועה ואפקטים","reduce"],["מסך מלא","full"]]:
+	y+=2
+	for q in [["פחות תנועה ואפקטים","reduce"],["כתב וכפתורים גדולים","big"],["מסך מלא","full"]]:
 		if q[1]=="full":
 			var browser=g.transfer.bridge()
 			if browser and browser.fullscreen!=null:
 				var active=bool(browser.fullscreen)
 				u.say(q[0],Vector2(1110,y),22,PALE,1)
-				u.button("bfull",Rect2(702,y-29,136,58),"יציאה" if active else "הפעלה",func():browser.toggleFullscreen(),{"sel":active,"size":21})
+				u.button("bfull",Rect2(702,y-22,136,44),"יציאה" if active else "הפעלה",func():browser.toggleFullscreen(),{"sel":active,"size":21})
 				continue
 			if OS.has_feature("mobile"):continue
 		u.say(q[0],Vector2(1110,y),22,PALE,1,235)
-		u.button("b"+q[1],Rect2(702,y-29,136,58),"כן" if g.conf[q[1]] else "לא",func():
+		u.button("b"+q[1],Rect2(702,y-22,136,44),"כן" if g.conf[q[1]] else "לא",func():
 			g.conf[q[1]]=not g.conf[q[1]]
 			if q[1]=="full":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if g.conf.full else DisplayServer.WINDOW_MODE_WINDOWED)
+			if q[1]=="big":g.resize()
 			g.store_conf(),{"sel":g.conf[q[1]],"size":21})
-		y+=67
-	u.say("רמת קושי",Vector2(913,473),19,GOLD)
+		y+=48
+	u.say("רמת קושי",Vector2(913,496),19,GOLD)
 	for i in 3:
-		u.button("difficulty%d"%i,Rect2(1000-155*i,495,150,60),DB.DIFFICULTY[i],func():g.set_difficulty(i),{"size":21,"sel":g.difficulty()==i})
-	u.say(DB.RULES[g.difficulty()],Vector2(912,582),17,SOFT,0,486)
-	u.divider(Vector2(720,608),680)
-	u.say("גררו את המחוון לשינוי עוצמת הצליל" if g.touch_mode else "עברו עם Tab בין הכפתורים ושנו את עוצמת הצליל בחצים",Vector2(720,649),19,SOFT)
+		u.button("difficulty%d"%i,Rect2(1000-155*i,512,150,56),DB.DIFFICULTY[i],func():g.set_difficulty(i),{"size":21,"sel":g.difficulty()==i})
+	u.say(DB.RULES[g.difficulty()],Vector2(912,588),17,SOFT,0,486)
+	u.divider(Vector2(720,616),680)
+	u.say("גררו את המחוון לשינוי עוצמת הצליל" if g.touch_mode else "עברו עם Tab בין הכפתורים ושנו את עוצמת הצליל בחצים",Vector2(720,654),19,SOFT)
 func controls(u):
 	u.window(Rect2(105,62,1230,690),"איך משחקים")
 	var columns=[
@@ -1579,7 +1584,7 @@ func controls(u):
 			u.say(q[0],Vector2(x+468,y),19,GOLD,0,134)
 			u.say(q[1],Vector2(x+378,y),20,PALE,1,374)
 	u.divider(Vector2(720,628),822)
-	u.say("בתפריטים בוחרים בחצים או עם Tab ומאשרים ברווח. בקרב אפשר לבחור גם עם 1 עד 6.",Vector2(855,681),20,SOFT,0,854)
+	u.say("בשלט: A דיבור וקפיצה, X קרב, Y תיק, B חזרה, Start תפריט." if Input.get_connected_joypads().size()>0 else "ברשימה ארוכה גוררים את האצבע למעלה ולמטה. אפשר להחזיק את הטלפון בכל כיוון." if g.touch_mode else "בתפריטים בוחרים בחצים או עם Tab ומאשרים ברווח. בקרב אפשר לבחור גם עם 1 עד 6.",Vector2(855,681),20,SOFT,0,854)
 	u.button("ok",Rect2(168,650,202,64),"הבנתי",func():close(),{"size":24})
 func transfer(u):
 	var tr=g.transfer
@@ -1626,7 +1631,7 @@ func slots(u):
 			if d.saved>0:
 				var dt=Time.get_datetime_dict_from_unix_time(int(d.saved+Time.get_time_zone_from_system().bias*60))
 				ago="  ·  נשמר %02d/%02d %02d:%02d"%[dt.day,dt.month,dt.hour,dt.minute]
-			u.say("דרגה %d  ·  חותמות %d מתוך 9  ·  %d:%02d שעות משחק%s"%[d.lv,d.seals,h,mi,ago],Vector2(r.end.x-30,r.position.y+92),19,SOFT,1)
+			u.say("דרגה %d  ·  חותמות %d מתוך 9  ·  %d:%02d שעות משחק%s"%[d.lv,d.seals,h,mi,ago],Vector2(r.end.x-30,r.position.y+92),19,SOFT,1,570)
 		var label={"new":"להתחיל כאן","load":"להמשיך","save":"לשמור כאן","import":"לייבא לכאן"}[how]
 		if how=="load" and d.is_empty():continue
 		u.button("slot%d"%i,Rect2(r.position.x+24,r.position.y+45,200,60),label,func():pick_slot(i,how,not d.is_empty()),{"size":22})

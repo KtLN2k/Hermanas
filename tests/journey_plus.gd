@@ -22,6 +22,8 @@ func press(k:int):
 	key.physical_keycode=k
 	key.pressed=true
 	g._input(key)
+## Where something pinned to a corner of the screen is on the page (a small screen enlarges it).
+func pinned(p:Vector2,side:=-1.0)->Vector2:return (p+Vector2(side*g.hud_extra.x,g.hud_extra.y)-Vector2(720,405))*g.hud+Vector2(720,405)
 func touch(i:int,p:Vector2,down:bool):
 	var event=InputEventScreenTouch.new()
 	event.index=i
@@ -74,23 +76,23 @@ func run():
 	await frames(8)
 	check(g.scr.name=="controls","field controls")
 	press(KEY_ESCAPE)
-	touch(3,Vector2(170,620)+g.left_pad,true)
-	g.drive_stick(Vector2(177,624)+g.left_pad)
+	touch(3,pinned(Vector2(170,620)),true)
+	g.drive_stick(Vector2(177,624)+Vector2(-g.hud_extra.x,g.hud_extra.y))
 	check(g.stick==Vector2.ZERO,"dead zone")
-	g.drive_stick(Vector2(210,620)+g.left_pad)
+	g.drive_stick(Vector2(210,620)+Vector2(-g.hud_extra.x,g.hud_extra.y))
 	check(w.desired(g.stick).length()<150,"slow walk")
-	g.drive_stick(Vector2(282,620)+g.left_pad)
+	g.drive_stick(Vector2(282,620)+Vector2(-g.hud_extra.x,g.hud_extra.y))
 	await frames(6)
 	check(w.run>150 and g.stick_id==3,"analog run")
-	touch(4,Vector2(1270,721)+g.extra,true)
-	touch(4,Vector2(1270,721)+g.extra,false)
+	touch(4,pinned(Vector2(1270,721),1),true)
+	touch(4,pinned(Vector2(1270,721),1),false)
 	check(w.leap>=0 and g.stick_id==3,"second finger jumps")
-	touch(3,Vector2(170,620)+g.left_pad,false)
+	touch(3,pinned(Vector2(170,620)),false)
 	check(g.stick_id==-1 and g.stick.is_zero_approx(),"stick releases")
 	await frames(43)
 	check(w.leap<0 and w.air==0,"land")
-	touch(1,Vector2(152,623)+g.left_pad,true)
-	touch(2,Vector2(447,741+g.extra.y),true)
+	touch(1,pinned(Vector2(152,623)),true)
+	touch(2,pinned(Vector2(447,741),0),true)
 	check(g.scr.name=="menu" and g.stick_id==-1,"menu clears stick")
 	g.scr.close()
 	g.touch_mode=false

@@ -92,6 +92,23 @@ func invoke(z):
 		z.act.call()
 		if z.snd!="" and before==g.cue_count:g.sound(z.snd,-8)
 
+## Everything is drawn through `base`. Normally it does nothing; on a small screen the lens
+## enlarges what is pinned to the corners, and moves the corners (g.extra) to match.
+var base=Transform2D.IDENTITY
+var exact=false            # true while a size was already fitted to its place
+const MID=Vector2(720,405)
+func rest():draw_set_transform_matrix(base)
+func turned(p:Vector2,turn:=0.0,size:=Vector2.ONE):draw_set_transform_matrix(base*Transform2D(turn,size,0,p))
+func lens(on:bool):
+	var k=g.hud if on else 1.0
+	base=Transform2D(0,Vector2.ONE*k,0,MID*(1-k))
+	g.extra=g.hud_extra if on else g.wide_extra
+	g.left_pad=Vector2(-g.extra.x,g.extra.y)
+	rest()
+## Small print grows on a small screen.
+func bump(size:int)->int:
+	if exact or not g.small or size>=22 or base.x.x>1.15:return size
+	return ceili(size+(22-size)*.55)
 var models=[]
 var seen_at=[-1.0,-1.0,-1.0,-1.0,-1.0,-1.0,-1.0]
 # Reuse three jointed rigs. Their draw order here matters: the speaking sister
@@ -126,9 +143,9 @@ func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
 ## view: 0 facing us, 1 and 7 turned aside. joy: arms up. foot is where she stands.
 func painted(i:int,foot:Vector2,size:float,view:int,tint:=Color.WHITE,joy:=false,lean:=0.0,part:=1.0):
 	var tex=K.pic("res://art/paper/girl_%d_%d.png"%[i,9 if joy else view])
-	draw_set_transform(foot,lean,Vector2.ONE*size)
+	turned(foot,lean,Vector2.ONE*size)
 	draw_texture_rect_region(tex,Rect2(-120,-272,240,300*part),Rect2(0,0,720,900*part),tint)
-	draw_set_transform(Vector2.ZERO)
+	rest()
 var board=false            # true for the sheet of pinned pieces, which only paints when told
 func _ready():
 	for i in (0 if board else 7):
@@ -149,7 +166,10 @@ func _draw():
 	zones=[]
 	tip=null
 	if board:
-		if g.mode=="field":g.scr.board_of(self)
+		if g.mode=="field":
+			lens(true)
+			g.scr.board_of(self)
+			lens(false)
 		return
 	g.paint(self)
 	var now=scope()
@@ -180,10 +200,33 @@ func press(p:Vector2)->bool:
 	for i in range(zones.size()-1,-1,-1):
 		var z=zones[i]
 		if z.r.has_point(p):
+			if g.touch_mode and z.id in ["veil","pop"]:break
 			invoke(z)
 			return true
+	if g.touch_mode:                       # a finger is wider than a mouse: take the closest thing to press
+		var z=close_to(p)
+		if z!=null:
+			invoke(z)
+			return true
+	for i in range(zones.size()-1,-1,-1):
+		if zones[i].r.has_point(p):
+			invoke(zones[i])
+			return true
 	return false
-func zone(id:String,r:Rect2,act:=Callable(),snd:="sfx_open"):zones.append({"id":id,"r":r,"act":act,"snd":snd})
+func on_slider(p:Vector2)->bool:return zones.any(func(z):return z.id in ["scroll","smusic","ssound","sclicks"] and z.r.has_point(p))
+func close_to(p:Vector2):
+	var reach=minf(46,(20.0 if g.scr.name!="" or g.mode in ["title","fight"] else 9.0)/g.phys)
+	var best=null
+	for i in range(zones.size()-1,-1,-1):
+		var z=zones[i]
+		if z.id in ["veil","pop","talk"]:break
+		if not z.act.is_valid():continue
+		var d=p.distance_to(p.clamp(z.r.position,z.r.end))
+		if d<reach:
+			reach=d
+			best=z
+	return best
+func zone(id:String,r:Rect2,act:=Callable(),snd:="sfx_open"):zones.append({"id":id,"r":base*r,"act":act,"snd":snd})
 func hot(id:String)->bool:return over==id
 func warmth(id:String,active:bool)->float:
 	if id=="" or g.conf.reduce:return 0.0
@@ -201,9 +244,11 @@ func tidy(s:String)->String:
 		if marks.size()>900:marks.clear()
 		marks[s]=sign_.sub(s,"$1\u200e$2",true)
 	return marks[s]
-func width(s:String,size:int)->float:return font.get_string_size(tidy(s),HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+func span(s:String,size:int)->float:return font.get_string_size(tidy(s),HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+func width(s:String,size:int)->float:return span(s,bump(size))
 func fit(s:String,size:int,w:float)->int:
-	while size>11 and width(s,size)>w:size-=1
+	size=bump(size)
+	while size>11 and span(s,size)>w:size-=1
 	return size
 ## side: 0 centre (at is the middle), 1 right edge, -1 left edge. at.y is the middle of the line.
 ## Colours were chosen for a dark glass. On paper every light colour becomes an ink of the same hue.
@@ -223,9 +268,9 @@ func ink(c:Color)->Color:
 func say(s:String,at:Vector2,size:=22,col:=PALE,side:=0,w:=0.0,edge:=true):
 	col=ink(col)
 	if not night:edge=false
-	if w>0:size=fit(s,size,w)
+	size=fit(s,size,w) if w>0 else bump(size)
 	s=tidy(s)
-	var l=width(s,size)
+	var l=span(s,size)
 	var x=at.x-(l*.5 if side==0 else l if side==1 else 0.0)
 	var p=Vector2(roundf(x),roundf(at.y+size*.35))
 	if edge:draw_string_outline(font,p+Vector2(0,1),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,maxi(3,int(size*.22)),Color(.03,.03,.13,.72*col.a),3,TextServer.DIRECTION_RTL)
@@ -245,7 +290,7 @@ func lines(s:String,at:Vector2,size:int,w:float,col:=PALE,side:=1,gap:=1.42,limi
 	var y=at.y
 	for r in rows_of(s,size,w).slice(0,limit):
 		say(r,Vector2(at.x,y),size,col,side)
-		y+=size*gap
+		y+=bump(size)*gap
 	return y
 # ------------------------------------------------------------------ shapes
 func style(fill:Color,edge:Color,bw:=2,rad:=12,glow:=Color.TRANSPARENT,blur:=0)->StyleBoxFlat:
@@ -286,17 +331,17 @@ func sheet(r:Rect2,col:Color,rad:=5,lift:=5.0,turn:=0.0):
 		q.shadow_offset=Vector2(lift*.4,lift*.75)
 		styles[key]=q
 	if turn!=0:
-		draw_set_transform(r.get_center(),turn)
+		turned(r.get_center(),turn)
 		draw_style_box(styles[key],Rect2(-r.size*.5,r.size))
-		draw_set_transform(Vector2.ZERO)
+		rest()
 	else:draw_style_box(styles[key],r)
 ## Washi tape.
 func tape(p:Vector2,l:float,turn:=0.0,col:=Color("#7fb2e6"),wide:=20.0):
-	draw_set_transform(p,turn)
+	turned(p,turn)
 	draw_rect(Rect2(-l*.5,-wide*.5,l,wide),Color(col,.82*col.a))
 	var n=int(l/13)
 	for i in n:draw_rect(Rect2(-l*.5+i*13+3,-wide*.5,5,wide),Color(1,1,1,.2*col.a))
-	draw_set_transform(Vector2.ZERO)
+	rest()
 ## A strip torn from coloured paper, for names and headings.
 func strip(r:Rect2,col:Color):
 	var a=PackedVector2Array()
@@ -348,9 +393,9 @@ func pic(path:String,r:Rect2,tint:=Color.WHITE,flip:=false):
 	var x=K.pic(path)
 	if x==null:return
 	if flip:
-		draw_set_transform(Vector2(r.position.x*2+r.size.x,0),0,Vector2(-1,1))
+		turned(Vector2(r.position.x*2+r.size.x,0),0,Vector2(-1,1))
 		draw_texture_rect(x,r,false,tint)
-		draw_set_transform(Vector2.ZERO)
+		rest()
 	else:draw_texture_rect(x,r,false,tint)
 func square(at:Vector2,s:float)->Rect2:return Rect2(at-Vector2(s,s)*.5,Vector2(s,s))
 func round_pic(tex:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
@@ -387,7 +432,9 @@ func bar(r:Rect2,part:float,col:Color,text:="",ghost:=-1.0):
 		draw_rect(Rect2(f.position+Vector2(rad,r.size.y*.16),Vector2(maxf(1,f.size.x-rad*2),r.size.y*.2)),Color(1,1,1,.34))
 	if text!="":
 		night=true
+		exact=true
 		say(text,r.get_center(),int(r.size.y*.86),Color.WHITE)
+		exact=false
 		night=false
 func button(id:String,r:Rect2,text:String,act:Callable,o:={})->bool:
 	var on=o.get("on",true)
@@ -407,9 +454,11 @@ func button(id:String,r:Rect2,text:String,act:Callable,o:={})->bool:
 	if o.has("icon"):
 		var s=r.size.y*.72
 		size=fit(text,size,r.size.x-s-46)
+		exact=true
 		var l=width(text,size)+s+6
 		pic(o.icon,square(Vector2(x+l*.5-s*.5,q.get_center().y),s),Color(1,1,1,1 if on else .5))
 		say(text,Vector2(x-s*.5-3,q.get_center().y),size,word,0,0,false)
+		exact=false
 	else:say(text,q.get_center(),size,word,0,r.size.x-44,false)
 	night=was
 	if on:zone(id,r,act,o.get("snd","sfx_open"))
@@ -430,15 +479,15 @@ func slot(id:String,r:Rect2,icon:String,tint:Color,act:=Callable(),o:={}):
 	if o.get("up",0)>0:badge(r.position+Vector2(r.size.x*.18,r.size.y*.15),"+%d"%o.up,r.size.x*.26,Color("#ffd873"))
 	if o.get("new",false):draw_circle(Vector2(r.end.x-9,r.position.y+9),6,Color("#ff5f7d"))
 	if act.is_valid() or o.has("tip"):zone(id,r,act)
-	if h and o.has("tip"):tip=[o.tip,r]
+	if h and o.has("tip"):tip=[o.tip,base*r]
 ## A power, as a playing card. `turn` tilts it in the hand.
 func power_card(c:Vector2,path:String,name_:String,w:float,ok:=true,turn:=0.0,lift:=5.0,cost:=""):
 	var h=w*1.34
 	sheet(Rect2(c-Vector2(w,h)*.5,Vector2(w,h)),CREAM if ok else Color("#e3d8c6"),int(w*.08),lift,turn)
-	draw_set_transform(c,turn)
+	turned(c,turn)
 	draw_style_box(style(Color.TRANSPARENT,Color("#e2c897"),2 if w>70 else 1,int(w*.06)),Rect2(-Vector2(w,h)*.5+Vector2(3,3),Vector2(w-6,h-6)))
 	draw_texture_rect(K.pic(path),Rect2(Vector2(-w*.43,-h*.5+w*.07),Vector2(w,w)*.86),false,Color.WHITE if ok else Color(.62,.6,.7))
-	draw_set_transform(Vector2.ZERO)
+	rest()
 	var was=night
 	night=false
 	if name_!="":say(name_,c+Vector2(0,h*.5-w*.19).rotated(turn),int(w*.17),PALE if ok else SOFT,0,w-10)
@@ -455,14 +504,16 @@ func sticker(p:Vector2,r:float,col:=Color("#fff7dd"),turn:=0.0):
 		for i in 24:q.append(p+Vector2(2,4)*(1-k)+Vector2.from_angle(TAU*i/24+turn)*(r if i%2==0 else r*.78))
 		draw_colored_polygon(q,Color(.2,.09,.2,.22*col.a) if k==0 else col)
 func badge(at:Vector2,s:String,size:float,col:Color):
+	exact=true
 	var w=maxf(size*1.05,width(s,int(size*.82))+size*.5)
 	draw_style_box(style(col,Color("#d9bf93"),1,int(size*.4)),Rect2(at-Vector2(w,size)*.5,Vector2(w,size)))
 	say(s,at,int(size*.82),PALE)
+	exact=false
 func draw_tip():
 	var d=tip[0]
 	var body=rows_of(d[1],17,270)
 	var w=300.0
-	var h=52.0+body.size()*24
+	var h=52.0+body.size()*bump(17)*1.42
 	var p=Vector2(clampf(tip[1].get_center().x-w*.5,10,1430-w),tip[1].position.y-h-12)
 	if p.y<8:p.y=tip[1].end.y+12
 	sheet(Rect2(p,Vector2(w,h)),NOTE,3,10)
