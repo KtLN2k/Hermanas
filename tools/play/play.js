@@ -116,8 +116,11 @@ window.Hermanas = {
 async function chunk(part) {
   const res = await nativeFetch(part.src,{signal:AbortSignal.timeout(120000)})
   if (!res.ok) throw Error('Asset unavailable')
-  const stream = part.gzip ? res.body.pipeThrough(new DecompressionStream('gzip')) : res.body
-  const bytes = new Uint8Array(await new Response(stream).arrayBuffer())
+  let bytes = new Uint8Array(await res.arrayBuffer())
+  // Some hosts (itch.io) mark a gzip part as encoded, and then the browser has already unpacked it.
+  if (part.gzip && bytes.byteLength !== part.size) {
+    bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+  }
   if (bytes.byteLength !== part.size) throw Error('Incomplete game download')
   return bytes
 }

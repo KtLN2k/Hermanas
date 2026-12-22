@@ -12,6 +12,7 @@ node tools/play/build.mjs ../build ../web
 node tools/play/test.mjs ../build ../web
 node tools/play/fullscreen-test.mjs
 node tools/play/shelf-test.mjs
+node tools/play/host-test.mjs
 godot --headless --fixed-fps 60 --script res://tests/studio.gd
 godot --headless --fixed-fps 60 --script res://tests/dawn.gd
 godot --headless --fixed-fps 60 --script res://tests/portable.gd
@@ -23,6 +24,10 @@ Serve the resulting web directory over HTTPS. Use the root URL. The browser fetc
 ## A private claude.ai page
 
 The same files run as a private claude.ai artifact. Where `window.claude.use` exists, play.js keeps the account backup in the reader's own shelf (`data/users/<id>/journey`), so the page must declare the capabilities `db`, `user` and `ui`. Leave out share.jpg and game.webmanifest there. At most 64 MiB can be sent in one call, so publish the .bin files in parts. `shelf-test.mjs` checks saving, reading, a conflict and failures.
+
+## itch.io
+
+Zip the contents of the web directory with index.html at the root of the ZIP (leave out share.jpg and game.webmanifest). Kind of project: HTML, "This file will be played in the browser", "Click to launch in fullscreen", Mobile Friendly. itch.io marks gzip parts with Content-Encoding, so the browser unpacks them before play.js. `host-test.mjs` checks both kinds of host.
 
 ## Optional account backup
 
