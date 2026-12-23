@@ -1,5 +1,6 @@
-"""Render the original Hermanas score and foley offline with numpy, scipy and ffmpeg.
+"""Render the sounds of Hermanas (steps, pages, hits) offline with numpy, scipy and ffmpeg.
 Run from the project root. No sample libraries or network services are required.
+The music itself is in tools/music.
 """
 from pathlib import Path
 from functools import lru_cache
@@ -91,93 +92,6 @@ def export(name,x,target,loop=False):
     else:io.wavfile.write(OUT/(name+'.wav'),SR,np.round(x*32767).astype('<i2'))
     print(name,round(len(x)/SR,2),round(10*np.log10(np.mean(x*x)),2),flush=True)
 
-# Each row is a complete phrase in scale degrees. A dash sustains the
-# previous note. The three ascending notes of the notebook recur at dusk.
-SCORES={
- 'theme':(62,78,'15644125 16344151 42653625 14642511',[
- '2-4-8- 7-4-2- 5--42- 3-----','1-2-4- 5--7-- 6-54-- 2-----',
- '8--76- 4-2-1- 2--45- 7-----','4-2-4- 5-7-9- 8----- 1-----']),
- 'town':(65,96,'14512541 63142551 14514251 64152511',[
- '4-5-4- 2-1-2- 3--12- 4-----','6--54- 2-4-1- 3-2-1- 0-----',
- '1-2-4- 6-5-4- 7--64- 2-----','4-5-7- 9-7-5- 4--2-- 0-----']),
- 'field':(60,88,'41652514 16254551 64153124 41652451',[
- '5---4- 2--1-- 4--57- 8-----','7--54- 2--10- 1-2-4- 3-----',
- '2-4-5- 7--98- 5---4- 2-----','1-24-- 5-4-1- 2--10- 0-----']),
- 'night':(59,68,'64113625 64155364 26364125 64142511',[
- '5----- 7---8- 4----- 2-----','2---4- 5--7-- 9--8-- 7-----',
- '1--24- 5--42- 4--7-- 6-----','4--21- 2---4- 1----- 0-----']),
- 'desert':(62,86,'62633654 63625436 26245366 62364236',[
- '2-1-2- 5--42- 1---0- 1-----','5--46- 5---2- 4-1-0- 1-----',
- '5---7- 9--87- 6-54-- 5-----','2--12- 5-4-2- 1--0-- 5-----']),
- 'battle':(63,126,'66412536 64513625 42653145 66412536',[
- '2-5-7- 9--87- 6-4-5- 4---2-','1-25-- 4-5-7- 6-54-- 2-----',
- '4--5-7 8-7-4- 5--72- 4-21--','2-5-7- 9-87-- 6-4-2- 5-----']),
- 'boss':(60,74,'62436536 64152636 23146541 62432536',[
- '5----- 2--1-- 0---1- 2-----','4----- 5--4-- 1-2-1- 0-----',
- '1--54- 2---1- 0----- 4-----','5---4- 2--10- 1----- 2-----']),
- 'boss2':(61,132,'66345236 64153625 24632536 64513236',[
- '5-25-- 4-2-1- 0-1-2- 5-----','7-87-- 5-42-- 1-2-4- 6-----',
- '2--4-5 7--9-- 8-76-- 5-42--','5-25-- 4-25-- 7-6-4- 5-----'])}
-
-def score(name):
-    global rng
-    rng=np.random.default_rng(338+sum(map(ord,name)))
-    voice.cache_clear()
-    key,bpm,bass,phrases=SCORES[name]
-    roots=[int(n)-1 for n in bass.replace(' ','')]
-    scale=[0,2,4,5,7,9,11]
-    def pitch(deg):return key+12*(deg//7)+scale[deg%7]
-    eighth=30/bpm
-    length=round(len(roots)*6*eighth*SR)
-    buf=np.zeros((length+7*SR,2))
-    unit=length/(SR*6*len(roots))
-    active=name in ('battle','boss2')
-    dusk=name in ('night','boss')
-    def note(beat,v,midi,duration,level,pan):
-        when=beat*unit+rng.uniform(.003,.024)
-        sound=voice(v,midi,max(2,round(duration*unit*16)))
-        put(buf,when,sound,level*rng.uniform(.91,1.06),pan)
-    for bar,r in enumerate(roots):
-        b=bar*6
-        root=pitch(r)-24
-        if root<43:root+=12
-        # Each chord gets its own inversion so the inner voices move by step.
-        chord=[pitch(r+j) for j in [0,2,4,7]]
-        chord=sorted(n-12 if n>69 else n for n in chord[:3])
-        chord.append(chord[0]+12)
-        note(b,'bass',root,5.4,.26,-.08)
-        if active or bar%4 in (1,2):note(b+3,'bass',root+7,2,.13,.04)
-        if bar%8<7:
-            for j,n in enumerate(chord[:3]):
-                note(b+.05*j,'bow',n-12,6.0,.075 if bar<8 else .12,[-.46,.54,-.12][j])
-        pattern=[0,1,2,3,2,1] if bar%2==0 else [0,2,1,3,1,2]
-        if name in ('town','field'):pattern=[1,2,0,1,3,2]
-        for j,v in enumerate(pattern):
-            if not active and (j==5 and bar%2 or (bar%8==7 and j>2) or (dusk and j%2)):continue
-            note(b+j,'harp',chord[v],2.3,[.17,.11,.13,.15,.095,.09][j],-.38+.16*v)
-        if active or (name in ('field','town','desert') and 8<=bar<24):
-            for j in ([0,2,3,5] if active else [0,3]):
-                t=clock(.48)
-                skin=np.sin(tau*(82*t+.89*(1-np.exp(-23*t))))+.11*noise(t,160,1500)
-                put(buf,(b+j)*unit,skin*np.exp(-10*t)*swell(t,.009,.14),.21 if j==0 else .09)
-        if (bar in (6,14,22,30) and not dusk):
-            for j,n in enumerate(chord):
-                note(b+3+.44*j,'bell',n+12,2,.064,.47)
-    for h in range(8):
-        line=phrases[[0,1,0,2,3,2,1,3][h]].replace(' ','')
-        assert len(line)==24
-        for j,d in enumerate(line):
-            if d=='-':continue
-            end=next((k for k in range(j+1,24) if line[k]!='-'),24)
-            midi=pitch(int(d))+(12 if name=='boss2' and int(d)<=3 else 0)
-            v='reed' if h in (2,4,5) or (active and h%2==1) else 'felt'
-            note(h*24+j,v,midi,end-j,.29 if v=='reed' else .43,.11)
-            if h in (2,4,6) and j%6==0:note(h*24+j+.04,'felt',midi-12,3,.12,-.38)
-            if h in (0,6) and j in (0,2,4) and not active:note(h*24+j+.05,'bell',midi+12,2.7,.074,.3)
-    buf=room(buf,.25 if dusk else .17)
-    buf[:len(buf)-length]+=buf[length:]
-    export(name,buf[:length],-18.3 if active else -19.6,True)
-
 def effect(name,seconds,notes=(),cloth=None,level=-21):
     buf=np.zeros((round(seconds*SR),2))
     if cloth:
@@ -213,10 +127,5 @@ def effects():
         ('rest',[62,66,69,76],.19,-21),('forge',[50,57,62],.07,-21)]:
         notes=[(j*pace,n,.58**(j*.49),'harp' if j%2 else 'felt') for j,n in enumerate(notes)]
         effect('sfx_'+name,pace*len(notes)+.39,notes,(140,1080,.12,16),level)
-    effect('victory',4.2,[(j*.27,n,.48,'felt') for j,n in enumerate([54,62,69,73,71,69,74])]+
-           [(1.62,base,.26,'harp') for base in (50,57,66,69)],level=-19)
 
-if __name__=='__main__':
-    for name in sys.argv[1:] or ['effects',*SCORES]:
-        if name=='effects':effects()
-        else:score(name)
+if __name__=='__main__':effects()

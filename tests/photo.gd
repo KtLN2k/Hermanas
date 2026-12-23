@@ -158,18 +158,11 @@ func run():
 				else:g.world.cat.position=g.world.here()+Vector2(-70,10)
 				await wait(.6)
 				await snap("cat_"+q[1])
-			"door":                                  # door:x:y — the sister steps up to a door, which swings open
+			"door":                                  # door:x:y — the sister steps up to a door
 				rich()
 				await place("village",[int(q[1]),int(q[2])])
 				await wait(.3)
 				await snap("door_near")
-				for sp in g.world.spots:
-					if sp.kind=="door" and sp.p.distance_to(g.world.here())<200:
-						sp.way.swing(g.world.here())
-						g.world.lead().dir=4
-						g.world.lead().position=sp.p+Vector2(0,-2)
-				await wait(.3)
-				await snap("door_open")
 			"slots":
 				rich()
 				g.store()

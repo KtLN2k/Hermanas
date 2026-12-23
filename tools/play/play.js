@@ -5,13 +5,13 @@ const files = window.gameBuild
 const nativeFetch = window.fetch.bind(window)
 // The page speaks the language of the game: what was chosen before, then ?lang=, then the reader's own.
 const WORDS = {
-  he:{open:'לפתוח את המכתב',again:'ניסיון נוסף',opening:'פותחים…',almost:'עוד רגע…',
+  he:{again:'ניסיון נוסף',almost:'עוד רגע…',
     stopped:'הטעינה נעצרה. בדקו את החיבור ונסו שוב.',closed:'המשחק נסגר. אפשר להיכנס שוב.',
     old:'נדרש דפדפן עדכני עם תמיכה ב־WebGL 2. נסו לפתוח ב־Safari או ב־Chrome.',choose:'בחירת קובץ שמירה',cancel:'ביטול',
     apple:'למסך מלא ב־Safari בחרו בשיתוף ואז בהוספה למסך הבית ופתחו מהסמל.',
     full:'הדפדפן לא אפשר מסך מלא. נסו להוסיף את המשחק למסך הבית ולפתוח אותו משם.',
     title:'Hermanas · מסע האחיות בעולם החלומות',other:'English'},
-  en:{open:'Open the letter',again:'Try again',opening:'Opening…',almost:'Almost there…',
+  en:{again:'Try again',almost:'Almost there…',
     stopped:'Loading stopped. Check your connection and try again.',closed:'The game has closed. You can come back in.',
     old:'A recent browser with WebGL 2 is needed. Try Safari or Chrome.',choose:'Choose a save file',cancel:'Cancel',
     apple:'For full screen in Safari, choose Share, then Add to Home Screen, and open it from the icon.',
@@ -32,7 +32,7 @@ function firstLang() {
   } catch { return 'he' }
 }
 let lang = firstLang(), said = {}
-function tell(key) {          // the sentence under the button, kept by name so that it can change language
+function tell(key) {          // the sentence under the letter, kept by name so that it can change language
   said.message = key
   message.textContent = WORDS[lang][key]
 }
@@ -52,7 +52,7 @@ function speak(next, keep = true) {
   byId('cancel').textContent = WORDS[lang].cancel
   byId('tongue').textContent = WORDS[lang].other
   byId('tongue').lang = lang === 'he' ? 'en' : 'he'
-  label(said.play || 'open')
+  label(said.play || 'again')
   if (said.message) tell(said.message)
 }
 function openFile(done) {
@@ -142,6 +142,7 @@ window.Hermanas = {
   // The game opens with a small pack and the rest comes in while it is played (src/realm/shelf.gd).
   get packs(){return Object.keys(files.packs || {}).join(',')},
   get opened(){return opened},
+  get sounding(){return sounds.some(s=>s.state==='running')},     // has the browser let us be heard yet
   want(names){                      // bring these first; how much of them is here, in percent
     const list = names.split(',').filter(n=>files.packs[n])
     wanted = list.find(n=>left.includes(n)) || ''
@@ -293,58 +294,46 @@ async function packs() {
   void tidy()
 }
 // ---------------------------------------------------------------- the letter
-// The game wakes up behind the closed letter as soon as the page is here. Opening it is then a matter of a tap.
-let opened = false, ready = false, percent = 0, sounds = []
+// Nobody has to ask for the game: the closed letter lies here while it comes in, and then opens by itself.
+let opened = false, percent = 0, sounds = []
 const Sound = window.AudioContext
 if (Sound) window.AudioContext = class extends Sound { constructor(...a){super(...a);sounds.push(this)} }
-function show() {
-  if (!opened || !ready) return
-  byId('splash').hidden = true
-  canvas.focus()
+// A browser lets a page be heard only once somebody has touched it. The first touch, wherever it falls, does it,
+// and on a phone it also fills the screen.
+let tries = 0
+function touched() {
+  for (const s of sounds) if (s.state !== 'running') s.resume?.().catch?.(()=>{})
+  if (opened && coarse.matches && tries < (full() ? 1 : 2) && ++tries) void immerse(false)
 }
-function wake() {
-  if (running) return running
+for (const kind of ['pointerup','touchend','keydown']) window.addEventListener?.(kind,touched,{capture:true,passive:true})
+function bar() {
+  byId('track').hidden = false
+  byId('light').style.width = percent+'%'
+  if (percent>=100) tell('almost')
+  else { said.message = ''; message.textContent = percent+'%' }
+}
+const able = () => window.WebAssembly && window.DecompressionStream && document.createElement('canvas').getContext('webgl2')
+async function start() {
+  if (!able()) return failed('old')
+  bar()
   window.fetch = gameFetch
   engine = new Engine(files.config)
   running = engine.startGame({canvas, onProgress(current,total){
     percent = total ? Math.min(100,Math.floor(current*100/total)) : 0
     if (percent>=100 && !left.length) void packs()     // the line is free: the evening before sleep comes next
-    if (opened && play.hidden) bar()
-  },onExit:()=>failed('closed')}).then(()=>{
-    window.fetch = nativeFetch
-    ready = true
-    if (!left.length) void packs()
-    show()
-  })
-  running.catch(e=>{
+    if (!opened && play.hidden) bar()
+  },onExit:()=>failed('closed')})
+  try { await running } catch (e) {
     console.error(e)
-    failed('stopped')
-  })
-  return running
-}
-function bar() {
-  byId('light').style.width = percent+'%'
-  if (percent>=100) tell('almost')
-  else message.textContent = percent+'%'
-}
-const able = () => window.WebAssembly && window.DecompressionStream && document.createElement('canvas').getContext('webgl2')
-async function start() {
-  if (play.hidden) return
-  if (!able()) return failed('old')
-  play.hidden = true
-  opened = true
-  for (const s of sounds) s.resume?.().catch?.(()=>{})        // sound is allowed only from a touch
-  if (coarse.matches) void immerse(false)      // nothing may cover the opening letter
-  byId('tongue').hidden = true
-  if (!ready) {
-    byId('track').hidden = false
-    bar()
+    return failed('stopped')
   }
-  await wake()
-  show()
+  window.fetch = nativeFetch
+  if (!left.length) void packs()
+  if (!play.hidden) return
+  opened = true
+  byId('splash').hidden = true
+  canvas.focus()
 }
-play.onclick=start
-byId('tongue').onclick=e=>{e.stopPropagation?.();speak(lang==='he'?'en':'he')}
-byId('letter').onclick=e=>{if(e.target!==play)play.click()}     // the letter itself opens too
+byId('tongue').onclick = () => speak(lang==='he'?'en':'he')
 speak(lang,false)
-if (!navigator.connection?.saveData && able()) void wake().catch(()=>{})
+void start()

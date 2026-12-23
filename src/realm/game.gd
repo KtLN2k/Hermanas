@@ -317,7 +317,7 @@ var larder=[]
 func stock():
 	larder=Paper.shapes().map(func(n):return "res://art/paper/%s.png"%n)
 	for n in ["sfx_hit","sfx_slash","sfx_magic","sfx_arrow","sfx_guard","sfx_perfect","sfx_heal","sfx_burst","sfx_battle","sfx_jump","sfx_shadow","sfx_beam","sfx_open","sfx_page","sfx_step","sfx_coin","sfx_chest","sfx_door","sfx_spot"]:larder.append(SOFT+n+".wav")
-	for n in ["battle","village","boss"]:larder.append(SOFT+n+".ogg")
+	for n in ["field","battle","victory"]:larder.append(SOFT+n+".ogg")
 func fetch():
 	var path=larder.pop_back()
 	if path.ends_with(".png"):K.pic(path)
@@ -390,7 +390,10 @@ func _process(dt):
 	if air_player:air_player.volume_db=move_toward(air_player.volume_db,linear_to_db(maxf(.0001,conf.sound))-(15.0 if mode=="field" else 60.0),dt*(20 if mode=="field" else 40))
 	if tune_player:
 		var target=conf.music*db_to_linear(-4.0-(4.0 if not talk.is_empty() else 2.0 if scr.name!="" else 0.0))
-		tune_player.volume_linear=lerpf(tune_player.volume_linear,target,1.0-exp(-dt*(6 if target<tune_player.volume_linear else 3)))
+		if tune_age<tune_rise:                   # a new tune comes up from nothing, once the browser lets it be heard
+			if heard():tune_age=minf(tune_rise,tune_age+even)
+			tune_player.volume_linear=target*pow(tune_age/tune_rise,1.6)
+		else:tune_player.volume_linear=lerpf(tune_player.volume_linear,target,1.0-exp(-dt*(6 if target<tune_player.volume_linear else 3)))
 		if conf.music<=.001:tune_player.volume_linear=0.0
 # ------------------------------------------------------------------ input
 func release_stick():
@@ -660,9 +663,9 @@ func enter_field(resume:bool):
 func travel(to:String,from:String):
 	if busy:return
 	busy=true
-	sound("sfx_door",-6)
+	sound("sfx_page",-3)
 	veil_to=1
-	await get_tree().create_timer(.55).timeout
+	await get_tree().create_timer(.42).timeout
 	await gate(to)
 	arrive(to,from)
 	await get_tree().create_timer(.3).timeout
@@ -1377,7 +1380,7 @@ func begin(spec:Dictionary):
 	sound("sfx_battle")
 	world.shake=0 if conf.reduce else 5
 	scr.flash=0 if conf.reduce else .46
-	music("boss2" if spec.has("boss") or spec.has("elite") else "battle")
+	music("boss2" if spec.has("boss") or spec.has("elite") else fight_tune())
 	await get_tree().create_timer(.28).timeout
 	veil_to=1
 	await get_tree().create_timer(.42).timeout
@@ -1542,19 +1545,40 @@ func air(biome:String):
 	air_player.volume_db=-50
 	add_child(air_player)
 	air_player.play()
+## The tunes were written for a small group of real instruments: tools/music. They come in slowly, and a tune of a
+## place goes on after a fight from where it stopped, so nobody hears the same first bars again and again.
+var tune_age=0.0
+var tune_rise=1.0
+var left_at={}
 func music(n:String):
 	if tune==n:return
-	var path=SOFT+n+(".wav" if n=="victory" else ".ogg")
+	var path=SOFT+n+".ogg"
 	if not ResourceLoader.exists(path):return
-	if tune_player:old_tunes.append(tune_player)
+	if tune_player:
+		if tune not in ["victory","theme"]:left_at[tune]=tune_player.get_playback_position()
+		old_tunes.append(tune_player)
 	tune=n
 	var stream=load(path)
-	if stream is AudioStreamOggVorbis:stream.loop=true
+	stream.loop=n!="victory"
+	tune_age=0.0
+	tune_rise=4.5 if n=="theme" else .15 if n=="victory" else .9 if n in ["battle","battle2","boss2"] else 2.2
 	tune_player=AudioStreamPlayer.new()
 	tune_player.stream=stream
 	tune_player.volume_linear=0
 	add_child(tune_player)
-	tune_player.play()
+	var from=float(left_at.get(n,0.0)) if n not in ["battle","battle2","boss2"] else 0.0
+	tune_player.play(from if from<stream.get_length()-8 else 0.0)
+## Two tunes take turns in the ordinary fights.
+func fight_tune()->String:
+	return "battle2" if int(S.fights)%2==1 and ResourceLoader.exists(SOFT+"battle2.ogg") else "battle"
+## A browser keeps a page silent until it is touched. The tune waits for that moment instead of coming in halfway.
+var ears=null
+var asked_ears=false
+func heard()->bool:
+	if not asked_ears:
+		asked_ears=true
+		ears=transfer.bridge()
+	return ears==null or ears.sounding==null or bool(ears.sounding)
 
 func sound(n:String,db:=0.0):
 	# A button and the menu it opens can both request a click. Coalesce

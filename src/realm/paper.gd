@@ -418,7 +418,7 @@ func follow(c,n,dt):
 		c.pitch=lerpf(-89,LEAN,rise(c))
 		c.put("tint",dark_at(n.position))
 		c.fold()
-	elif c.has_meta("leaf"):door_move(c,n)
+	elif c.has_meta("way"):door_move(c,n)
 func thing(c,s:Sprite2D):
 	c.visible=s.visible
 	if not s.visible:return
@@ -437,7 +437,7 @@ func thing(c,s:Sprite2D):
 	else:
 		c.put("foot",(cell.y*.5+s.offset.y)/cell.y)
 		c.pitch=lerpf(-89,LEAN*.8,rise(c))
-		c.position=at3(s.position)
+		c.position=at3(s.position)+Vector3(0,0,fposmod(s.position.x*.37,1.0)*.04)       # neighbours on one line do not flicker through each other
 		c.put("fade",s.modulate.a)
 	c.fold()
 ## Townsfolk and creatures: walking sheets when they have them, otherwise hops, tilts and folds.
@@ -572,35 +572,17 @@ func girl(c,d,dt):
 	c.put("tint",dark_at(d.position).lerp(Color.WHITE,.30)*Color(d.light.r,d.light.g,d.light.b))
 	c.put("fade",d.light.a)
 	c.fold()
-## A paper door that swings on its fold, and the arrow that says it can be entered.
+## The arrow that says a door can be entered.
 func door(n):
 	var c=cut(field,K.pic("res://art/paper/arrow_gold.png"),Vector2(.62,.62),.5)
-	var hinge=Node3D.new()
-	field.add_child(hinge)
-	c.tree_exiting.connect(hinge.queue_free)
-	c.set_meta("leaf",hinge)
-	if n.frame.size.x>0:
-		var r=Rect2(n.frame.position*U,n.frame.size*U)
-		hinge.position=at3(n.position+Vector2(0,-6))
-		hinge.rotation_degrees.x=LEAN*.8
-		var hole=block(hinge,Vector3(r.get_center().x,-r.get_center().y,.03),Vector3(r.size.x,r.size.y,.004),Color("#ffd98a"))
-		hole.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-		var turn=Node3D.new()
-		turn.position=Vector3(r.position.x,-r.get_center().y,.045)
-		hinge.add_child(turn)
-		block(turn,Vector3(r.size.x*.5,0,0),Vector3(r.size.x,r.size.y,.02),Color("#8a5636"))
-		block(turn,Vector3(r.size.x*.5,0,-.004),Vector3(r.size.x+.05,r.size.y+.05,.012),Color("#fff6e4"))
-		c.set_meta("turn",turn)
+	c.set_meta("way",n)
 	return c
 func door_move(c,n):
 	var d=g.world.here().distance_to(n.position)
 	var near=clampf(1.0-(d-120)/300.0,0,1)
-	var hinge=c.get_meta("leaf")
-	hinge.visible=n.open>0
-	if c.has_meta("turn"):c.get_meta("turn").rotation_degrees.y=-105*spring(n.open*1.2) if n.hold<=0 else -105*maxf(0,1-n.hold/.8)
-	c.visible=near>.02 and n.open<=0 and d>66
+	c.visible=near>.02 and d>66
 	var high=-n.frame.position.y+38 if n.frame.size.x>0 else 128.0
-	c.position=at3(n.position+Vector2(n.frame.get_center().x if n.frame.size.x>0 else 0.0,14),high+sin(t*3.4)*7)
+	c.position=at3(n.position+Vector2(n.frame.get_center().x if n.frame.size.x>0 else 0.0,14),high+sin(t*3.4)*7)-Vector3(.52,0,0)       # it lies on its side, so its middle is away from the fold
 	c.roll=90
 	c.pitch=LEAN
 	c.yaw=sin(t*1.7)*24

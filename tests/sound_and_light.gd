@@ -42,16 +42,30 @@ func run():
 		g.sound("sfx_leaf%d"%(i+1))
 		check(g.players["sfx_leaf%d"%(i+1)].pitch_scale==1.0,"pitched page")
 	g.scr.close()
-	for track in ["town","field","desert","night","battle","boss","boss2","theme","victory"]:
+	for track in ["town","field","desert","night","battle","battle2","boss","boss2","theme","victory"]:
 		g.music(track)
 		var current=g.tune_player
 		check(current.stream.resource_path.begins_with("res://music/soft/"),track)
-		check((current.stream is AudioStreamOggVorbis and current.stream.loop and current.stream.get_length()>40) if track!="victory" else current.stream is AudioStreamWAV,track+" format")
+		check(current.stream is AudioStreamOggVorbis and current.stream.loop==(track!="victory") and current.stream.get_length()>(80 if track!="victory" else 5),track+" format")
 		g.music(track)
 		check(g.tune_player==current,"does not restart")
 		await frames(3)
 	await frames(100)
 	check(g.old_tunes.is_empty(),"crossfade frees old streams")
+	g.music("theme")
+	await frames(6)
+	check(g.tune_player.volume_linear<.05,"the opening comes in slowly")
+	g.music("field")
+	g.tune_player.seek(20)
+	await frames(3)
+	g.music("battle")
+	await frames(2)
+	g.music("field")
+	check(g.left_at.field>19,"a tune goes on from where it stopped")
+	g.S.fights=0
+	check(g.fight_tune()=="battle","first fight")
+	g.S.fights=1
+	check(g.fight_tune()=="battle2","second fight")
 	g.conf.music=0
 	await frames(2)
 	check(g.tune_player.volume_linear<.0001,"mute")

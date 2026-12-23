@@ -9,7 +9,7 @@ for(const mode of ['touch','webkit','desktop','denied','standalone','unsupported
   const root={}
   const document={
     getElementById(id){
-      if(!elements.has(id)) elements.set(id,{focus(){},style:{},hidden:id==='hint'})
+      if(!elements.has(id)) elements.set(id,{focus(){},style:{},hidden:id==='hint'||id==='play'})
       return elements.get(id)
     },
     documentElement:root,
@@ -23,21 +23,32 @@ for(const mode of ['touch','webkit','desktop','denied','standalone','unsupported
   if(mode==='webkit')root.webkitRequestFullscreen=enter
   else if(mode!=='unsupported')root.requestFullscreen=enter
   document.exitFullscreen=async()=>{document.fullscreenElement=null}
-  const window={gameBuild:{config:{},megabytes:137},fetch(){}}
+  const hears={}
+  let resumed=0
+  const window={gameBuild:{config:{},megabytes:137},fetch(){},addEventListener(kind,f){hears[kind]=f},
+    AudioContext:class {state='suspended';async resume(){resumed++;this.state='running'}}}
   const env={
     document,window,console,navigator:{standalone:mode==='standalone',userAgent:''},
     screen:{orientation:{lock:async direction=>{assert.equal(direction,'landscape');locks++}}},
     getComputedStyle:()=>({paddingLeft:'42px',paddingRight:'0px',paddingTop:'0px',paddingBottom:'20px'}),
     matchMedia:q=>({matches:q.includes('coarse') && mode!=='desktop'}),
     innerWidth:840,innerHeight:400,clearTimeout(){},setTimeout(){},
-    Engine:class {async startGame(){starts++}}
-    // the game wakes up by itself, before anybody touches the letter
+    Engine:class {async startGame(){starts++;new window.AudioContext()}}
   }
   window.WebAssembly=window.DecompressionStream=true
   vm.runInNewContext(source,env)
   const el=id=>document.getElementById(id)
-  await el('play').onclick()
+  await new Promise(done=>setImmediate(done))
   const api=window.Hermanas
+  // nobody has touched anything, and the game is already open
+  assert.equal(api.opened,true)
+  assert.equal(el('play').hidden,true)
+  assert.equal(api.sounding,false)
+  assert.equal(enters,0)
+  hears.pointerup()
+  await new Promise(done=>setImmediate(done))
+  assert.equal(resumed,1)
+  assert.equal(api.sounding,true)
   assert.equal(api.safeX,.05)
   assert.equal(api.safeY,.05)
   assert.equal(starts,1)

@@ -225,7 +225,6 @@ func open(name:String,from:="",at=null):
 	fit_camera()
 	dress()
 	place(from,at)
-	for s in spots:if s.kind=="door" and s.to==from and from!="":s.way.swing(here())
 	if cat and cat.get_meta("mode")=="follow":cat.position=here()+Vector2(-60,14)
 func sheet_of(size:Vector2,code:String,d:={})->Sprite2D:
 	var s=Sprite2D.new()
@@ -900,13 +899,9 @@ func enter(s):
 		var w=create_tween()
 		w.tween_method(func(q):
 			d.position=origin.lerp(finish,q)
-			d.t=origin.distance_to(d.position)*8.0/84.0,0.0,1.0,.28)
-		s.way.swing(d.position)
-		await get_tree().create_timer(.3).timeout
-		d.moving=false
-		d.play(Doll.IDLE)
-		create_tween().tween_property(d,"light:a",0.0,.25)
-		await get_tree().create_timer(.2).timeout
+			d.t=origin.distance_to(d.position)*8.0/84.0,0.0,1.0,.2)
+		create_tween().tween_property(d,"light:a",0.0,.2)
+		await get_tree().create_timer(.16).timeout
 		frozen=false
 		g.cross(s.to,id,"in")
 		return
@@ -1129,58 +1124,22 @@ class Footprints extends Node2D:
 				draw_circle(Vector2(-5,0),3,color)
 		draw_set_transform(Vector2.ZERO)
 
-## A door that can be entered: a warm glow on the step, a small golden arrow over the painted door
-## when a sister comes near, and the door itself swinging inward onto a lit room.
+## A door that can be entered: a warm glow on the step, and a small golden arrow over the painted door
+## when a sister comes near. Walking in turns the page at once, nothing swings.
 class Doorway extends Node2D:
 	## per building: door centre, top, bottom (fractions of the picture) and width
 	const SHAPE={"b0":[.494,.65,.906,.19],"b1":[.525,.669,.906,.165],"b2":[.48,.65,.906,.165],"b3":[.506,.656,.906,.19],"b4":[.509,.675,.925,.195],"b5":[.519,.663,.9,.175],"b6":[.515,.65,.888,.158],"b8":[.409,.638,.875,.145]}
 	var w
 	var frame=Rect2()
-	var open=0.0
-	var hold=0.0
 	var t=0.0
-	func swing(_from:Vector2):
-		open=0.001
-		hold=0.0
-	func _process(dt):
-		t+=dt
-		if open>0:
-			if open<1:open=minf(1.0,open+dt*3.4)
-			else:
-				hold+=dt
-				if hold>.8:open=0
-	func arch(r:Rect2,shrink:=1.0)->PackedVector2Array:
-		var out=PackedVector2Array()
-		var rad=r.size.x*.5
-		out.append(Vector2(r.position.x,r.end.y))
-		for i in 15:
-			var k=PI+i/14.0*PI
-			out.append(Vector2(r.position.x+rad+rad*cos(k)*shrink*2.0*.5+rad*(shrink-1.0),r.position.y+rad+rad*sin(k)))
-		out.append(Vector2(r.position.x+r.size.x*shrink,r.end.y))
-		return out
+	func _process(dt):t+=dt
 	func _draw():
 		var d=w.here().distance_to(global_position)
 		var near=clampf(1.0-(d-120)/300.0,0,1)
 		var glow=K.pic("res://art/ui/fx_glow.png")
 		var foot=Vector2(frame.get_center().x,frame.end.y+14) if frame.size.x>0 else Vector2(0,-8)
 		draw_texture_rect(glow,Rect2(foot+Vector2(-56,-18),Vector2(112,36)),false,Color(1,.8,.45,.16+.3*near))
-		var q=0.0
-		if open>0:q=ease(open,.5) if hold<=0 else maxf(0,1.0-hold/.8)
-		if frame.size.x>0 and q>0:
-			var a=clampf(q*6,0,1)
-			draw_colored_polygon(arch(frame),Color(.12,.06,.04,a))
-			draw_texture_rect(glow,frame.grow_individual(10,0,10,6),false,Color(1,.74,.38,.9*q))
-			var turn=q*1.25
-			var leaf=cos(turn)
-			var lr=Rect2(frame.position,frame.size)
-			var p=arch(lr,leaf)
-			var wood=Color(.42,.25,.13).darkened(.35*sin(turn))
-			draw_colored_polygon(p,Color(wood,a))
-			for k in 3:
-				var x=lr.position.x+lr.size.x*leaf*(k+1)/4.0
-				draw_line(Vector2(x,lr.position.y+lr.size.x*.5*(1.0-absf(k-1)*.1)),Vector2(x,lr.end.y-2),Color(.2,.1,.05,a*.6),2.0)
-			draw_circle(Vector2(lr.position.x+lr.size.x*leaf*.78,lr.position.y+lr.size.y*.55),4.0*leaf+1,Color(1,.82,.4,a))
-		if near>0 and q<=0 and d>70:
+		if near>0 and d>70:
 			var top=(frame.position.y if frame.size.x>0 else -110.0)-40
 			var c=Vector2(frame.get_center().x if frame.size.x>0 else 0.0,top+sin(t*3.4)*6)
 			var al=near
