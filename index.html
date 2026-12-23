@@ -26,7 +26,7 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07060f;col
 canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;direction:ltr}
 main{position:fixed;inset:0;background:#07060f;display:grid;place-items:center;user-select:none;-webkit-user-select:none}
 /* The closed letter of Katalan Studio. The game opens the very same letter, in the same place. */
-section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size;cursor:pointer;background:center/100% 100% url(letter.webp)}
+section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;container-type:inline-size;background:center/100% 100% url(letter.webp)}
 #gate{position:absolute;left:20%;width:60%;top:90%;transform:translateY(-50%);text-align:center;text-shadow:0 2px 4px #000,0 1px 12px #000}
 button{color:#fff1cb;border:2px solid #fff9ea;font:700 clamp(16px,1.9cqw,34px) Arial;min-height:44px;min-width:20cqw;padding:.5cqw 2.7cqw;border-radius:100px;cursor:pointer;background:#5b26be;box-shadow:0 4px 0 #2c1168,0 8px 18px #0009;text-shadow:0 1px 3px #000;transition:filter .18s}
 button:focus-visible,button:hover{filter:brightness(1.25);outline:2px solid #ffefbb;outline-offset:4px}
@@ -47,7 +47,7 @@ p{font-weight:bold;font-size:clamp(12px,1.2cqw,21px);margin:.7cqw 0 0;line-heigh
 <main id="splash">
 <section id="letter" aria-label="Katalan Studio">
 <div id="gate">
-<button id="play" autofocus>לפתוח את המכתב</button>
+<button id="play" hidden>ניסיון נוסף</button>
 <div id="track" hidden><div id="light"></div></div>
 <p id="message" role="status" aria-live="polite"></p>
 </div>
