@@ -52,8 +52,8 @@ func run():
 	root.add_child(g)
 	await settle()
 	g.touch_mode=true
-	for i in 7:if not i in g.S.joined:g.S.joined.append(i)
-	g.S.team=[0,1,2,3]
+	for i in 3:if not i in g.S.joined:g.S.joined.append(i)
+	g.S.team=[0,1,2]
 	g.S.flags.intro=1
 	g.S.seals=4
 	g.mode="field"

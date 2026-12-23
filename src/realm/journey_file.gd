@@ -68,7 +68,7 @@ static func grow(d:Dictionary)->Dictionary:
 	d.party=d.party.slice(0,DB.HEROES)
 	d.gear=d.gear.filter(func(e):return int(e[0])<DB.HEROES)
 	d.joined=d.joined.filter(func(i):return int(i)<DB.HEROES)
-	d.team=d.joined.duplicate()
+	if d.team.any(func(i):return int(i)>=DB.HEROES):d.team=d.joined.duplicate()
 	if not d.team.any(func(i):return int(i)==int(d.lead)):d.lead=int(d.team[0])
 	for q in d.get("duo",{}).keys():if not Together.COMBO.has(q):d.duo.erase(q)
 	for q in d.get("pals",{}).keys():if not q in ["0-1","0-2","1-2"]:d.pals.erase(q)

@@ -1100,7 +1100,7 @@ func tree(u):
 	u.tape(Vector2(c,r.position.y+12),84,-.06,Color("#f2c063"))
 	u.say(q[0],Vector2(c,r.position.y+190),30,GOLD)
 	var y=u.lines(q[1],Vector2(c,r.position.y+228),21,420,PALE,0)+8
-	var rows=[["יסוד",DB.EL_NAME[q[8]],Color(DB.EL_TINT[q[8]])],["מאנה",str(g.mana(who,pick)),Color("#6fb8ff")],["מטרה",{"one":"יצור אחד","all":"כל היצורים","ally":"מישהו מהחבורה","party":"כל החבורה","self":DB.word(who,"היא עצמה","הוא עצמו")}[q[5]],PALE]]
+	var rows=[["יסוד",DB.EL_NAME[q[8]],Color(DB.EL_TINT[q[8]])],["מאנה",str(g.mana(who,pick)),Color("#6fb8ff")],["מטרה",{"one":"יצור אחד","all":"כל היצורים","ally":"אחת האחיות","party":"שלוש האחיות","self":DB.word(who,"היא עצמה","הוא עצמו")}[q[5]],PALE]]
 	if q[4]>0:
 		var now=DB.strength(who,pick,maxi(1,rk))*(1 if q[4]<10 else .01)
 		var nx=DB.strength(who,pick,rk+1)*(1 if q[4]<10 else .01)

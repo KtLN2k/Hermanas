@@ -166,6 +166,52 @@ func opening():
 	check(Tales.opening(g)==0 and g.joined().size()==3 and g.team().size()==3,"three sisters stand together at the end of the opening, at step %d"%Tales.opening(g))
 	print("opening done  level %d  lost %d  coins %d"%[int(g.S.party[2].lv),lost,int(g.S.coins)])
 ## Every personal story that can be told now.
+## The castle that rises after the fifth seal, played by following the arrow.
+func castle():
+	var C=Tales.Castle
+	if int(g.S.seals)<C.NEED or C.step(g)==9:return
+	for turn in 40:
+		if C.step(g)==9:break
+		if C.step(g)==0:
+			g.arrive("village","")
+			g.greet()
+			await quiet()
+			check(C.step(g)==1,"the ground shakes after the fifth seal")
+			continue
+		var aim=C.target(g)
+		check(aim.size()==2,"the arrow knows step %d of the castle"%C.step(g))
+		if aim.size()<2:return
+		if g.S.map!=aim[0]:
+			g.arrive(aim[0],g.S.map)
+			g.greet()
+			await quiet()
+			continue
+		if C.step(g)==8:
+			await collect_boxes()
+			for l in 2:g.world.set_flag("lever%d"%l)
+			g.world.set_flag("gate")
+			g.arrive("castletower","")
+			await quiet()
+			check(not g.world.route(g.world.here(),g.world.tale_boss.position).is_empty(),"a way to the storm")
+			if int(g.S.bag.get("b0",0))<4:shop_item("potion","b0",4)
+			g.heal_all()
+			Tales.face(g,"castle")
+			for k in 900:
+				await process_frame
+				if g.talk.size()>0:g.next_line()
+				if g.mode=="fight":break
+			check(g.mode=="fight","the storm fights")
+			await fight_through()
+			g.heal_all()
+			await quiet()
+			print("   castle  %s  level %d  turns %d"%["open" if C.step(g)==9 else "lost",int(g.S.party[0].lv),g.fight.turn_count])
+			continue
+		var s=g.world.spots.filter(func(q):return q.p==aim[1] and str(q.get("role","")).begins_with("castle:"))
+		check(s.size()>0 and not g.world.route(g.world.here(),aim[1]).is_empty(),"a way to step %d of the castle"%C.step(g))
+		if s.is_empty():return
+		g.use(s[0])
+		await quiet()
+	check(C.step(g)==9,"the castle is open")
 func stories():
 	for turn in 340:
 		var keys=Tales.TALES.keys().filter(func(k):return Tales.state(g,k)==1 or Tales.ready(g,k))
@@ -174,6 +220,8 @@ func stories():
 		var q=Tales.TALES[key]
 		var den=q.get("den","")
 		var place=den if Tales.state(g,key)==1 and den!="" else q.region
+		var home=Tales.guest(key) and (Tales.state(g,key)==0 or Tales.count(g,key)==3 and not q.has("boss"))
+		if home:place=Tales.home(key)
 		if g.S.map!=place:
 			if place==den:
 				g.arrive(q.region,"")
@@ -207,7 +255,7 @@ func stories():
 		Tales.follow(g,key)
 		var aim=Tales.target(g)
 		check(aim.size()==2 and aim[1]!=null,"the arrow knows "+key)
-		var at=g.world.spots.filter(func(s):return s.get("key","")==key)
+		var at=g.world.spots.filter(func(s):return s.get("key","")==key and (not Tales.guest(key) or (str(s.role)=="item")!=home))
 		if Tales.waits(g,key):               # the second book: the leader stands in the open
 			check(g.world.tale_boss!=null and not g.world.route(g.world.here(),g.world.tale_boss.position).is_empty(),"a way to the leader of "+key)
 			if int(g.S.bag.get("b0",0))<4:shop_item("potion","b0",4)
@@ -243,8 +291,8 @@ func run():
 	if DisplayServer.get_name()=="headless":g.ui.hide()
 	await opening()
 	g.ui.show()
-	g.S.joined=[0,1,2,3,4,5,6]
-	g.S.team=[0,1,2,3]
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
 	g.arrive("village","")
 	await quiet()
 	# every picture and every effect the game may ask for
@@ -454,11 +502,9 @@ func run():
 		equip()
 		deaths=0
 		await stories()
-		# With friends about, somebody else joins the two eldest every chapter.
-		var pals=g.joined().filter(func(i):return i>1)
-		if pals.size()>1:g.set_team([0,1,pals[t%pals.size()],pals[(t+1)%pals.size()]])
+		await castle()
 	check(int(g.S.seals)==9,"nine seals")
-	check(g.joined().size()==DB.HEROES,"all thirteen are together: %s"%[g.joined()])
+	check(g.joined().size()==3 and g.People.ALL.all(func(i):return g.People.met(g,i)),"three sisters, and everybody they helped")
 	for k in Tales.TALES:check(Tales.state(g,k)==2,"the story %s is told"%k)
 	# the tower, as far as the company of the end of the story can climb it
 	const Tower=preload("res://src/realm/tower.gd")

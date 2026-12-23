@@ -1274,7 +1274,7 @@ func use_item(idn:String,i:int)->bool:
 		for j in joined():S.party[j].pts=int(S.party[j].pts)+1
 		spend(idn)
 		sound("sfx_magic")
-		toast("לכל אחד בחבורה נוספה נקודת כוח!",DB.item_icon(idn))
+		toast("כל אחות קיבלה נקודת כוח!",DB.item_icon(idn))
 		return true
 	if e.has("train"):
 		for j in joined():for k in S.party[j].sk.keys():practice(j,int(k),int(e.train))

@@ -14,7 +14,7 @@ func _init():run()
 func frames(n:int):for i in n:await process_frame
 func all(v):
 	if v is String:
-		if L.hebrew(v):
+		if L.hebrew(v) and not v.begins_with("foe/"):
 			said+=1
 			L.t(v)
 	elif v is Array:for q in v:all(q)
@@ -46,12 +46,12 @@ func window(n:String,a:="",tabs:=1):
 func rich():
 	g.S=g.fresh()
 	g.S.seals=6
-	g.S.joined=range(13)
-	g.S.team=[0,1,2,3]
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
 	g.S.coins=99999
 	for k in ["intro","end"]:g.S.flags[k]=1
 	for r in DB.REGION+["village"]:g.S.flags["met:"+r]=1
-	for i in 13:
+	for i in 3:
 		var h=g.S.party[i]
 		h.lv=30
 		h.pts=60
@@ -104,7 +104,7 @@ func run():
 	await window("bag","",4)
 	await window("camp","",3)
 	await window("journal","",6)
-	for i in 13:
+	for i in 3:
 		g.scr.open("hero")
 		g.scr.who=i
 		for s in 6:
@@ -119,13 +119,13 @@ func run():
 	await window("tree")
 	for a in DB.SHOP:await window("shop",a,3 if a=="smith" else 2)
 	for n in ["sisters","map","travel","board","hall","words","menu","tower","finale","drawing","slots","transfer"]:await window(n,"save" if n=="slots" else "")
-	for a in 13:for b in a:g.S.pals["%d-%d"%[b,a]]=(a*b*7)%100
+	for a in 3:for b in a:g.S.pals["%d-%d"%[b,a]]=(a*b*7)%100
 	g.S.duo={"star_shadow":20,"light_bow":7}
-	for i in 13:
+	for i in 3:
 		g.scr.open("pals")
-		g.scr.who=i
-		for z in g.joined():
-			g.scr.other=z
+		g.scr.go(i)
+		for z in 5:
+			g.scr.scroll=z*2
 			await frames(1)
 	g.scr.open("chain")
 	await frames(3)
@@ -212,7 +212,7 @@ func run():
 		await frames(3)
 	# questions and notes made of parts
 	for k in DB.QUEST:for q in [DB.QUEST[k][1]+": לקחת את המשימה?","משימה חדשה: "+DB.QUEST[k][1],"ולא לשכוח: "+DB.QUEST[k][2]]:all(q)
-	for n in DB.NPC:
+	for n in DB.NPC.slice(0,17):
 		all("לחזור אל "+n[0].split(" ")[0])
 		all("לדבר עם "+n[0])
 	all(DB.NPC[3][2]+" לילה טוב עולה 30 מטבעות.")

@@ -52,7 +52,11 @@ func run():
 		if page==1:g.key(KEY_ENTER)
 		else:press("book" if page==2 else "next_page")
 		await frames(20)
-	await frames(46)
+	check(g.mode=="prologue" and g.prologue.gone>0 and g.paper.tremor>0,"the page takes them")
+	for i in 900:
+		await process_frame
+		if g.mode=="field" and not g.busy:break
+	await frames(10)
 	check(g.mode=="field" and g.S.map=="meadow" and g.talk.size()>0 and g.team()==[2],"Avia wakes alone in the meadow")
 	g.key(KEY_ESCAPE)
 	await frames(10)

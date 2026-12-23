@@ -32,7 +32,7 @@ func talk_out():
 		elif g.scr.name!="":g.scr.close()
 		elif not g.busy and g.mode=="field":return
 func grown(lv:int):
-	for i in 7:
+	for i in 3:
 		var h=g.S.party[i]
 		h.lv=lv
 		h.pts=lv+9
@@ -63,10 +63,11 @@ func run():
 	await frames(4)
 	g.S=g.fresh()
 	g.S.seals=9
-	g.S.joined=[0,1,2,3,4,5,6]
-	g.S.team=[0,1,2,6]
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
 	for k in ["intro","end"]:g.S.flags[k]=1
 	for r in DB.REGION+["village"]:g.S.flags["met:"+r]=1
+	for n in g.People.ALL:g.S.flags["friend:%d"%n]=1
 	for k in Tales.TALES:if not Sewn.TALES.has(k):g.S.flags["tale:"+k]=2
 	grown(30)
 	g.mode="field"
@@ -75,7 +76,7 @@ func run():
 	# pictures and tables
 	for i in range(58,68):check(ResourceLoader.exists("res://art/realm/foe/%d.webp"%i) and DB.FOE.size()>i,"creature %d"%i)
 	for i in DB.BOSS.size():check(ResourceLoader.exists("res://art/realm/boss/%d.webp"%i) and DB.BOSS_TRAIT.size()>i,"keeper %d"%i)
-	for i in 7:check(DB.SKILL[i].size()==13 and DB.SKILL[i][12].size()==9 and ResourceLoader.exists("res://art/realm/skill/%d_12.webp"%i),"crown %d"%i)
+	for i in 3:check(DB.SKILL[i].size()==13 and DB.SKILL[i][12].size()==9 and ResourceLoader.exists("res://art/realm/skill/%d_12.webp"%i),"crown %d"%i)
 	for id in DB.ITEM:check(ResourceLoader.exists(DB.item_icon(id)),"picture of "+id)
 	for r in DB.MORE5:
 		g.world.open(r)
@@ -224,7 +225,7 @@ func sim():
 			var wins=0
 			var turns=0
 			for n in 12:
-				g.S.team=[0,1,2,6]
+				g.S.team=[0,1,2]
 				for p in g.S.party:
 					p.sk={}
 					p.lv=29

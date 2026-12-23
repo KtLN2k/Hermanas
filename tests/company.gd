@@ -57,42 +57,64 @@ func run():
 	check(str(g.talk[0][0])=="1","together, Arbel looks into the well")
 	g.talk=[]
 	g.talk_done=Callable()
-	# the rules of the team
-	g.S.joined=[0,1,2,3,4,5,6]
+	# only the sisters fight: whatever is asked for
+	g.S.joined=[0,1,2]
 	g.set_team([2,3,4,6])
-	check(g.team()==[2,3,4,6] and int(g.S.lead) in g.team(),"four walk together and one of them leads")
-	g.set_team([0,1,2,3,4])
-	check(g.team().size()<=4,"never more than four")
+	check(g.team()==[2] and int(g.S.lead)==2,"nobody but the sisters walks along")
 	g.set_team([])
 	check(g.team().size()>=1,"never nobody")
-	g.set_team([2,3,4,6])
+	g.set_team([2,0,1])
+	check(g.team()==[2,0,1] and int(g.S.lead) in g.team(),"three walk together and one of them leads")
 	check(g.store() and Files.valid(Files.read(g.save_path)),"the company is written")
 	g.S=g.fresh()
-	check(g.restore() and g.team()==[2,3,4,6] and g.joined().size()==7,"and read back")
-	# a won battle teaches those who rested too
-	var xp=[]
-	for i in 7:xp.append([int(g.S.party[i].lv),int(g.S.party[i].xp)])
+	check(g.restore() and g.team()==[2,0,1] and g.joined().size()==3,"and read back")
+	# a journey from the days when friends fought too: they stay friends, and what they wore comes back to the bag
+	d=JSON.parse_string(FileAccess.get_file_as_string(g.save_path))
+	for n in 4:
+		var h=d.party[0].duplicate(true)
+		h.eq=[[3,1],[2,0],[-1,0],[-1,0],[-1,0],[4,2]]
+		h.sk={"0":2}
+		h.use={}
+		h.acc={"ear":"","wrist":"","ring":"","gem":""} if not h.has("acc") else h.acc
+		d.party.append(h)
+	d.joined=[0,1,2,3,4,5,6]
+	d.team=[2,3,4,6]
+	d.lead=4
+	f=FileAccess.open(g.save_path,FileAccess.WRITE)
+	f.store_string(JSON.stringify(d))
+	f.close()
+	g.S=g.fresh()
+	check(g.restore() and g.joined()==[0,1,2] and g.team()==[0,1,2] and int(g.S.lead)<3 and g.S.party.size()==3,"a journey with friends opens with the three sisters")
+	for n in range(3,7):check(g.People.met(g,n),"%d is still a friend"%n)
+	check(not g.People.met(g,7),"and only those who were met")
+	# keepsakes help, and the stories of people never add a fighter
+	g.S=g.fresh()
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
+	var plain=g.stats(0)
+	for n in g.People.ALL:g.S.flags["friend:%d"%n]=1
+	check(g.stats(0).atk>plain.atk and g.stats(0).hp>plain.hp and g.stats(0).dodge>plain.dodge,"keepsakes help")
+	g.S.party[0].hp=1
 	g.heal_all()
 	g.fight.sim=true
 	g.begin({"foes":[0,1],"tier":0,"first":1,"arena":"grove"})
 	for k in 200:
 		await process_frame
 		if g.fight.units.size()>4:break
-	check(g.fight.units.filter(func(u):return u.side==0).size()==4,"four in battle")
+	check(g.fight.units.filter(func(u):return u.side==0).size()==3,"three in battle")
+	check(g.fight.units.filter(func(u):return u.side==0).all(func(u):return u.shield>0),"Eitan's emblem shields them")
 	for k in 6000:
 		await process_frame
 		if g.mode!="fight" or g.fight.over!="":break
 		if g.fight.menu!="":g.fight.chosen.emit(g.fight.think(g.fight.now))
-	for k in 240:
-		await process_frame
+	for k in 240:await process_frame
 	if g.mode=="fight":g.fight.finish()
 	for k in 60:await process_frame
-	check(range(7).all(func(i):return [int(g.S.party[i].lv),int(g.S.party[i].xp)]!=xp[i]),"everyone learned, also those who rested")
-	# voices only from those who are here
-	g.S.joined=[0,1,2]
-	check(Tales.voices(g,"temple","post").is_empty(),"nobody speaks before joining")
-	g.S.joined=[0,1,2,3]
-	check(Tales.voices(g,"temple","post").all(func(q):return q[0]=="3") and Tales.voices(g,"temple","post").size()==1,"only those who joined speak")
+	# before the last gate only those who were helped come
+	g.S.flags={}
+	check(Tales.voices(g,"temple","post").is_empty(),"nobody speaks before being met")
+	g.S.flags["friend:3"]=1
+	check(Tales.voices(g,"temple","post").all(func(q):return q[0]=="3") and Tales.voices(g,"temple","post").size()==1,"only those who were met speak")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(g.save_path))
 	print("COMPANY ",bad," problems")
 	await preload("res://tests/cleanup.gd").release_game(g)

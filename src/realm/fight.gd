@@ -1441,7 +1441,7 @@ func pack_help(u,role:String,herd:Array,row:Array,me)->bool:
 			var v=pack[0]
 			if v.hp>v.max*.7 or u.get("helped",0)>=2:return false
 			u["helped"]=u.get("helped",0)+1
-			shout("מרפא את החבורה","")
+			shout("מרפא את הלהקה","")
 			u.node.act("cast")
 			await wait(.5)
 			if me!=token:return true
@@ -1455,7 +1455,7 @@ func pack_help(u,role:String,herd:Array,row:Array,me)->bool:
 		"ward":
 			if u.get("helped",0)>=2 or pack.any(func(v):return v.shield>0):return false
 			u["helped"]=u.get("helped",0)+1
-			shout("מגן על החבורה","")
+			shout("מגן על הלהקה","")
 			u.node.act("cast")
 			await wait(.5)
 			if me!=token:return true
@@ -1964,7 +1964,7 @@ func paint(u):
 			u.say("כוח %s, סימון או חדירה עוקפים את השריון"%el,b.get_center()+Vector2(0,15),17,PALE,0,b.size.x-22)
 	u.slot("auto",Rect2(22-g.extra.x,20-g.extra.y,58,58),"loot/b22.webp",Color("#ffd65c") if auto else Color("#6a7098"),func():
 		auto=not auto
-		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","החבורה תחליט לבד. לחיצה נוספת מחזירה לך את השליטה."]})
+		if auto and menu!="":chosen.emit(think(now)),{"sel":auto,"tip":["קרב אוטומטי","האחיות יחליטו לבד. לחיצה נוספת מחזירה לך את השליטה."]})
 	u.slot("fast",Rect2(88-g.extra.x,20-g.extra.y,58,58),"loot/c17.webp",Color("#ffd65c") if fast else Color("#6a7098"),func():fast=not fast,{"sel":fast,"tip":["קצב מהיר","הקרב רץ מהר יותר."]})
 	u.lens(false)
 	if over=="win":

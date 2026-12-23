@@ -39,8 +39,8 @@ func run():
 	g.S=g.fresh()
 	g.S.flags["intro"]=1
 	g.S.seals=6
-	g.S.joined=[0,1,2,3,4,5,6]
-	g.S.team=[0,1,2,3]
+	g.S.joined=[0,1,2]
+	g.S.team=[0,1,2]
 	for h in g.S.party:h.lv=20
 	g.heal_all()
 	if g.mode!="field":g.enter_field(true)
@@ -77,21 +77,21 @@ func run():
 	var raw=JSON.parse_string(FileAccess.get_file_as_string(g.save_path))
 	for h in raw.party:h.acc.erase("gem")
 	var old=Journey.parse(JSON.stringify(raw))
-	check(not old.is_empty() and old.party[3].acc.gem=="","a journey from before the stones still opens")
+	check(not old.is_empty() and old.party[2].acc.gem=="","a journey from before the stones still opens")
 	raw.party[0].acc["gem"]="c0"
 	check(Journey.parse(JSON.stringify(raw)).is_empty(),"a ring is not a stone")
 	# a whole outfit gives its own gift
 	for s in DB.TIER:
-		for k in 6:g.S.party[4].eq[k]=[s,0]
-		var whole=g.stats(4)
-		g.S.party[4].eq[0]=[-1,0]
-		var part=g.stats(4)
+		for k in 6:g.S.party[1].eq[k]=[s,0]
+		var whole=g.stats(1)
+		g.S.party[1].eq[0]=[-1,0]
+		var part=g.stats(1)
 		for k in DB.SET_PERK[s]:check(whole[k]>part[k],"the gift of "+DB.SET_NAME[s])
 		check(whole.set==2 and part.set==1,"six pieces, five pieces")
 	# in battle
 	g.fight.sim=false
-	g.wear_acc(3,"d33") if int(g.S.bag.get("d33",0))>0 else g.add("d33")
-	g.wear_acc(3,"d33")
+	g.add("d33")
+	g.wear_acc(2,"d33")
 	await duel([1,1,1])
 	var f=g.fight
 	f.sim=true
@@ -163,6 +163,7 @@ func run():
 	await talk_out()
 	check(Tales.target(g).size()==2 and Tales.target(g)[1]!=null,"and knows where")
 	check(Tales.cast(g,White.TALES.white9.post).all(func(q):return not q[0] in ["3","4","5","6"]),"those who did not join stay silent")
-	check(Tales.TALES.keys().slice(-43,-33)==White.TALES.keys(),"new stories stand at the end of the list")
+	var from=Tales.TALES.keys().find("white0")
+	check(Tales.TALES.keys().slice(from,from+White.TALES.size())==White.TALES.keys() and Tales.TALES.keys().slice(-DB.Guests.TALES.size())==DB.Guests.TALES.keys(),"new stories stand at the end of the list")
 	print("second book ","passed" if failed==0 else "FAILED %d"%failed)
 	quit(1 if failed else 0)

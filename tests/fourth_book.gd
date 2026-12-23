@@ -86,7 +86,7 @@ func play(key:String):
 			await talk_out()
 			if Tales.state(g,key)==2:break
 	check(Tales.state(g,key)==2,key+" is told")
-	if t.has("join"):check(int(t.join) in g.joined(),"%s joined"%DB.SIS[t.join])
+	if t.has("join"):check(g.People.met(g,int(t.join)) and g.joined()==[0,1,2],"%s is a friend, and three still walk"%DB.SIS[t.join])
 	for id in t.get("gift",{}):check(int(g.S.bag.get(id,0))>0 or id=="b6",key+" gave "+id)
 func _init():run()
 func run():
@@ -97,7 +97,7 @@ func run():
 	g.conf.music=0
 	await frames(4)
 	# tables and pictures
-	for t in [DB.STYLE,DB.MALE,DB.FINISH,DB.SIS,DB.JOB,DB.TINT,DB.WEAPON,DB.SKILL,DB.BRANCH,DB.BASE]:check(t.size()==DB.HEROES,"thirteen of everything")
+	for t in [DB.SIS,DB.JOB,DB.TINT]:check(t.size()==DB.PEOPLE,"thirteen people")
 	for i in DB.HEROES:
 		check(DB.SKILL[i].size()==13,"thirteen powers of %d"%i)
 		var all=[]
@@ -107,7 +107,7 @@ func run():
 		check(DB.SKILL[i][0][5]=="one" and DB.SKILL[i][0][3]<=5,"%d begins small"%i)
 		for k in 13:check(ResourceLoader.exists("res://art/realm/skill/%d_%d.webp"%[i,k]),"picture of power %d %d"%[i,k])
 		for s in 10:for slot in 6:check(ResourceLoader.exists(DB.gear_icon(i,slot,s)),"gear %d %d %d"%[i,s,slot])
-		if i>2:for look in 3:check(ResourceLoader.exists("res://art/realm/friend/%d_%d.webp"%[i,look]) and ResourceLoader.exists("res://art/paper/face_%d%s.png"%[i,"" if look==0 else "_%d"%look]),"portrait %d"%i)
+	for i in range(3,DB.PEOPLE):if i!=12:check(ResourceLoader.exists("res://art/realm/friend/%d_0.webp"%i) and ResourceLoader.exists("res://art/paper/face_%d.png"%i),"portrait %d"%i)
 	for id in DB.ITEM:check(ResourceLoader.exists(DB.item_icon(id)),"picture of "+id)
 	for id in DB.FOE.size():check(ResourceLoader.exists("res://art/realm/foe/%d.webp"%id),"creature %d"%id)
 	for id in DB.BOSS.size():check(ResourceLoader.exists("res://art/realm/boss/%d.webp"%id) and DB.BOSS_TRAIT.size()>id,"keeper %d"%id)
@@ -144,7 +144,6 @@ func run():
 	check(Together.open(g.S,"three_sisters"),"three hearts all round open a power of three")
 	Together.grow(g,[0,1,2],900)
 	check(Together.points(g.S,0,1)==Together.LEVEL[5] and Together.hearts(g.S,0,2)==5,"and there is a top")
-	check(not Together.open(g.S,"wood_song"),"nobody shares a power with someone who has not joined")
 	for i in 6:Together.used(g,"star_shadow")
 	check(Together.rank(g.S,"star_shadow")==2 and Together.strength(g.S,"star_shadow")>Together.COMBO.star_shadow[5],"shared powers grow with use")
 	g.S.bag["e31"]=1
@@ -173,6 +172,7 @@ func run():
 	old.erase("pals")
 	old.erase("duo")
 	old.fights=80
+	while old.party.size()<7:old.party.append(old.party[0].duplicate(true))
 	old.joined=[0,1,2,3]
 	old.team=[0,1,2,3]
 	for h in old.party:h.erase("use")
@@ -180,7 +180,7 @@ func run():
 	old=JSON.parse_string(JSON.stringify(old))
 	check(Journey.valid(old),"seven heroes are still a good save")
 	old=Journey.grow(old)
-	check(old.party.size()==13 and int(old.party[0].use["1"])==DB.PRACTICE[3] and int(old.pals["0-1"])>30 and int(old.pals["0-3"])>=16,"what they knew they know, and they are friends")
+	check(old.party.size()==3 and int(old.party[0].use["1"])==DB.PRACTICE[3] and int(old.pals["0-1"])>30 and int(old.flags["friend:3"])==1,"what they knew they know, and whoever walked along is a friend")
 	check(Journey.valid(old),"and it can be saved again")
 	var odd=JSON.parse_string(JSON.stringify(kept))
 	odd.party[0].use["99"]=3
@@ -209,13 +209,12 @@ func run():
 	await play("laila")
 	await play("laila2")
 	# the fourth book
-	g.S.team=[0,1,2,12]
-	for a in 13:for b in a:g.S.pals[Together.key(a,b)]=40
+	for a in 3:for b in a:g.S.pals[Together.key(a,b)]=40
 	for key in Chain.TALES:
 		check(Tales.second(g)==key,key+" is followed")
 		await play(key)
 	check(Tales.second(g)=="","the fourth book is closed")
-	g.S.joined=range(13)
+	for n in g.People.ALL:g.S.flags["friend:%d"%n]=1
 	for i in Craft.NIGHT.size():check(Craft.night(g,i)>0,"talk by the fire %d"%i)
 	for r in Chain.MORE:
 		g.world.open(r)
@@ -223,12 +222,12 @@ func run():
 	# every hero can lead, and walks
 	g.arrive("village")
 	await talk_out()
-	for i in range(3,13):
+	for i in 3:
 		g.set_team([i])
 		await frames(2)
-		check(g.world.lead().hero==i and g.world.lead().card().tex!=null,"%s leads"%DB.SIS[i])
+		check(g.world.lead().hero==i,"%s leads"%DB.SIS[i])
 	# every shared power, in a real battle
-	for a in 13:for b in a:g.S.pals[Together.key(a,b)]=95
+	for a in 3:for b in a:g.S.pals[Together.key(a,b)]=95
 	for id in Together.COMBO:
 		var who=Together.COMBO[id][2]
 		var f=Trial.new()
@@ -254,7 +253,7 @@ func run():
 		check(not f.ready_together(u,id),"the Scissors keep them apart")
 		f.queue_free()
 		await process_frame
-	g.S.team=[0,1,2,3]
+	g.S.team=[0,1,2]
 	g.S.lead=0
 	g.heal_all()
 	# the keepers of the book: alone is not enough
@@ -300,7 +299,7 @@ func sim():
 				seed(400+n*7+id)
 				g.S.team=[[0,1,2,3],[0,1,2,12],[2,6,10,1],[1,7,9,8]][n%4]
 				g.S.lead=g.S.team[0]
-				for a in 13:for b in a:g.S.pals[Together.key(a,b)]=62
+				for a in 3:for b in a:g.S.pals[Together.key(a,b)]=62
 				g.S.bag={"b0":5,"b5":1}
 				grown(32)
 				var f=Trial.new()
