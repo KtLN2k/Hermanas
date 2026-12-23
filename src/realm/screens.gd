@@ -131,19 +131,6 @@ func language(u):
 func at_screen(p:Vector2,high:=0.0)->Vector2:return g.glass.affine_inverse()*g.paper.project(p,high)
 func hud(u):
 	var w=g.world
-	for s in w.spots:
-		if s.kind in ["door","exit","lair"]:
-			if s.p.distance_to(w.here())<420 and s.get("side","")!="out":
-				var n=JSON_name(s.to)
-				var lock=int(s.get("need",0))>int(g.S.seals)
-				var p=at_screen(s.p+Vector2(0,92 if s.get("side","") in ["e","w"] else -30 if s.kind=="exit" else 26))
-				p=p.clamp(Vector2(120,60),Vector2(1320,760))
-				var l=u.width(n,19)+44
-				u.card(Rect2(p.x-l*.5,p.y-17,l,34),Color(.04,.06,.19,.86),GOLD if not lock else Color("#8b8fae"),1,17)
-				u.say(n,p+Vector2(0,0),19,GOLD if not lock else Color("#b8bcd6"))
-				if lock:
-					u.star(p+Vector2(-14,32),11,Color("#ffd65c"))
-					u.say(str(s.need),p+Vector2(12,33),19,Color("#ffd65c"))
 	for a in w.people:
 		var mk=g.marker(a.id)
 		if mk!="":
@@ -158,7 +145,11 @@ func hud(u):
 			u.night=false
 	for f in w.foes:
 		if f.seen>0:u.say("!",at_screen(f.position,140+f.seen*20),52,Color("#ff6a6a"))
-	if g.talk.size()>0 or name!="":return
+	if name!="":return
+	if g.talk.size()>0:
+		arrival(u,Vector2(720,58))             # somebody speaks at the bottom of the page already
+		sign_a=0.0
+		return
 	pinned(u)
 	way(u)
 	u.lens(true)
@@ -172,17 +163,64 @@ func hud(u):
 		var r=Rect2(720-l*.5,(603 if g.touch_mode else 694)+g.extra.y,l,74 if g.touch_mode else 56)
 		u.button("near",r,s,func():w.touch(w.near) if w.near else null,{"size":24,"sel":true})
 		if not g.touch_mode:u.say("רווח",Vector2(720,762+g.extra.y),15,SOFT)
+	places(u)
 	u.lens(false)
-	if g.banner[1]>0:
-		var a=minf(1,g.banner[1]*1.5)*minf(1,(3.2-g.banner[1])*2.5)
-		var l=u.width(g.banner[0],44)+130
-		u.strip(Rect2(720-l*.5,100+(1-a)*-60,l,78),Color(u.PINK,a))
-		u.night=true
-		u.say(g.banner[0],Vector2(720,137+(1-a)*-60),44,Color(1,1,1,a),0,0,false)
-		u.night=false
 	if flash>0:
 		flash=0.0 if g.conf.reduce else maxf(0,flash-.035)
 		u.draw_rect(g.screen,Color(1,1,1,flash*.7))
+## Names of places never hang on the doors. Close to a way out its name comes up quietly at the foot of the page,
+## and whoever has just arrived somewhere sees where, for a moment.
+var sign_to=""
+var sign_need=0
+var sign_a=0.0
+var sign_y=0.0
+var sign_quiet=""              # the way one has just come through: it says nothing until she has walked away from it
+func places(u):
+	var w=g.world
+	var best=null
+	var least=1e9
+	for s in w.spots:
+		if not s.kind in ["door","exit","lair"]:continue
+		var d=s.p.distance_to(w.here())
+		var far=(280.0 if s.get("side","") in ["n","s","e","w"] else 215.0)+(45.0 if str(s.to)==sign_to and sign_a>0 else 0.0)
+		if str(s.to)==sign_quiet:
+			if d>far+40:sign_quiet=""
+			continue
+		if d<far and d<least:
+			least=d
+			best=s
+	var dt=minf(u.get_process_delta_time(),.05)
+	var rest=(560.0 if g.touch_mode else 650.0) if w.near and w.strike<0 else 636.0 if g.touch_mode else 738.0       # above whatever can be pressed there
+	sign_y=rest if sign_y==0 or g.conf.reduce else lerpf(sign_y,rest,1.0-exp(-dt*12.0))
+	var show=best!=null and g.banner[1]<=0 and not g.busy
+	if show and str(best.to)!=sign_to and sign_a>0:show=false              # one name leaves before the next one comes
+	elif show:
+		sign_to=str(best.to)
+		sign_need=int(best.get("need",0))
+	sign_a=move_toward(sign_a,1.0 if show else 0.0,dt*(3.2 if show else 4.2))
+	var at=Vector2(720,sign_y+g.extra.y)
+	if sign_a>0:
+		var k=sign_a*sign_a*(3-2*sign_a)
+		var lock=sign_need>int(g.S.seals)
+		var n=JSON_name(sign_to)
+		var l=minf(u.width(n,21),440)+48+(62 if lock else 0)
+		var y=at.y+(1-k)*10
+		u.sheet(Rect2(at.x-l*.5,y-20,l,40),Color("#fffaf0",.94*k),5,4)
+		u.say(n,Vector2(at.x+(31 if lock else 0),y),21,Color(GOLD if not lock else SOFT,k),0,440,false)
+		if lock:
+			u.star(Vector2(at.x-l*.5+46,y),10,Color("#ffd65c",k))
+			u.say(str(sign_need),Vector2(at.x-l*.5+24,y),19,Color(GOLD,k),0,0,false)
+	arrival(u,at)
+func arrival(u,at:Vector2):
+	if g.banner[1]<=0 or g.busy:return
+	var a=minf(clampf((3.2-g.banner[1])/.55,0,1),clampf(g.banner[1]/.8,0,1))
+	a=a*a*(3-2*a)
+	var l=u.width(g.banner[0],31)+96
+	var y=at.y+(1-a)*8
+	u.strip(Rect2(at.x-l*.5,y-27,l,54),Color("#8a78d8",.95*a))    # pink is for what can be pressed
+	u.night=true
+	u.say(g.banner[0],Vector2(at.x,y),31,Color(1,1,1,a),0,0,false)
+	u.night=false
 ## The pieces pinned round the page change slowly. They are painted a few times a second on a
 ## sheet of their own, and that sheet is laid over the world every frame.
 func pinned(u):

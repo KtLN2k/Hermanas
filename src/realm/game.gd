@@ -375,7 +375,7 @@ func _process(dt):
 	if talk.size()>0:talk_t+=dt
 	for q in toasts:q[1]-=dt
 	toasts=toasts.filter(func(q):return q[1]>0)
-	banner[1]=maxf(0,banner[1]-dt)
+	if mode=="field" and not busy and veil<.35 and scr.name=="":banner[1]=maxf(0,banner[1]-minf(dt,.05))       # the name waits until the page is there to be seen
 	# Crossfade perceptually without restarting the score when a menu opens.
 	mix_time+=dt
 	for p in old_tunes.duplicate():
@@ -653,7 +653,6 @@ func enter_field(resume:bool):
 func travel(to:String,from:String):
 	if busy:return
 	busy=true
-	veil_text=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%to)).name
 	sound("sfx_door",-6)
 	veil_to=1
 	await get_tree().create_timer(.55).timeout
@@ -661,7 +660,6 @@ func travel(to:String,from:String):
 	await get_tree().create_timer(.3).timeout
 	await steady()
 	veil_to=0
-	veil_text=""
 	busy=false
 	greet()
 ## Walking over the edge of a page: the old page slides away on one side, the next one comes in from the other,
@@ -725,6 +723,8 @@ func arrive(to:String,from:="",at=null):
 	air(world.m.biome)
 	music("boss" if to.begins_with("lair_") else world.m.tune)
 	banner=[world.m.name,3.2]
+	scr.sign_quiet=from
+	scr.sign_a=0.0
 	S.at=[world.here().x,world.here().y]
 	if world.m.safe and not to.begins_with("lair_"):S.rest=[to,S.at[0],S.at[1]]
 	store()
