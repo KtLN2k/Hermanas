@@ -316,6 +316,7 @@ func open_den(d:String,mats:={}):
 	var at=Vector2(q[3][0],q[3][1])
 	var fresh=not mats.is_empty() or spots.is_empty()
 	var s=add_prop([q[4],at.x,at.y,kinds[q[4]].s,false],mats)
+	if q[4].begins_with("house"):block(at-Vector2(0,26),150,26)
 	if not fresh and not g.conf.reduce:FX.play(top,"act_17",at+Vector2(0,-60),{"size":300})
 	spots.append({"p":at+Vector2(0,16),"r":64,"kind":"exit","to":d,"side":"in","need":0,"text":"","den":s})
 func person(kind:String,n:int,at:Vector2,s:float)->Node2D:

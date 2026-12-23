@@ -29,7 +29,32 @@ const LINES={
 10:[[["10","מרק. שבי. אכלי. …בבקשה. סליחה. בבקשה."],["2","הוא טעים."],["10","זה הסלע. שמים אבן אחת בתחתית, ומוציאים לפני שמגישים."]],[["10","האדמה זזה. אני מכיר אדמה. היא לא כועסת, היא מתמתחת. תתרחקו מקירות."]],[["10","אח שלי בא לבקר. רבנו על המלח. היה ערב מצוין."]]],
 11:[[["11","בשוק מוכרים הכול לפי משקל. אני מנסה להסביר להם שיש דברים ששוקלים בעיניים."]],[["11","בדקתי את החותמות שלכן בעדשה. בפנים, בכל אחת, יש אותו סדק קטן. כאילו מישהו החזיק אותן חזק מדי."]],[["11","החותמות שלמות עכשיו. הסדק נשאר. ככה יודעים שהן אמיתיות."]]],
 12:[[["12","הבית שלכן שקט כשאתן לא כאן. אני שומר על הצורה של המיטות."],["2","לילה, אתה יכול גם לשכב בהן."],["12","…באמת?"]]]}
-static func met(g,who:int)->bool:return int(g.S.flags.get("friend:%d"%who,0))>0
+## The people of the houses on the way (guests_book.gd), by their place in DB.NPC and a hundred: the story, the keepsake,
+## what it does, its picture, and where they live.
+const GUEST={
+123:["tea","כוס בטעם אוויר","ריפוי חזק יותר ב־10%.","loot/b17.webp","בבית התות שבחורש"],
+124:["shyflower","עלה כותרת כחול","8% יותר מאנה לכולכן.","res://art/blue.webp","בחממה שבגן"],
+125:["shywell","אבן קרירה","הולכות מהר יותר ב־6%.","loot/b11.webp","בנווה שבמדבר"],
+126:["littlewave","קשר של ימאים","קשר הלב מתמלא מהר יותר ב־15%.","loot/b22.webp","במגדלור שעל החוף"],
+127:["yawns","פיהוק בצנצנת","2 מאנה בכל תור לכולכן.","res://art/cloud.webp","בספריית הלילה שביער"],
+128:["sheep","צמר שמחמם מבפנים","5% יותר חיים לכולכן.","res://art/cushion.webp","בבקתה שבפסגות"],
+129:["wings","נוצה שלא סופרים","3% יותר סיכוי להתחמק.","res://art/feather.webp","על הר הגחלת"],
+130:["goldfish","בועה הפוכה","5% יותר מזל במציאות.","res://art/bubble.webp","במגדלור, ליד החלון"]}
+static func met(g,who:int)->bool:return int(g.S.flags.get("friend:%d"%who,0))>0 if who<100 else int(g.S.flags.get("tale:"+GUEST[who][0],0))==2
+static func name_of(who:int)->String:return DB.speaker(str(who))
+## [the keepsake, what it does, its picture, where they are]
+static func card(who:int)->Array:
+	if who>=100:return GUEST[who].slice(1)
+	var q=KEEP[who]
+	return [q[0],q[1],q[2],q[4]]
+static func tint(who:int)->Color:return Color(DB.TINT[who]) if who<100 else Color(["#f08fb4","#7fb2e6","#ffb35c","#5fcdb4","#8a78d8","#c79a6b","#ff8fb8","#6fc3ea"][who-123])
+static func gave(g,who:int):
+	var q=GUEST[who]
+	g.fill_caps()
+	g.store()
+	g.show_found("מתנה מ%s"%name_of(who),[[q[3],q[1],tint(who),1]],func():
+		g.toast(q[2],q[3])
+		g.toast("%s: %s"%[name_of(who),q[4]],"npc/%d.webp"%(who-100)))
 ## Everyone who can sit by the fire: the sisters who are here, and the people who were helped.
 static func known(g)->Array:return g.joined()+ALL.filter(func(i):return met(g,i))
 static func share(g,stats:Dictionary):
@@ -38,6 +63,14 @@ static func share(g,stats:Dictionary):
 	if met(g,7):stats.coins+=.2
 	if met(g,9):stats.crit+=.04
 	if met(g,12):stats.dodge+=.05
+	if met(g,123):stats.healing+=.1
+	if met(g,124):stats.mp*=1.08
+	if met(g,125):stats.walk+=.06
+	if met(g,126):stats.bond+=.15
+	if met(g,127):stats.mpregen+=2
+	if met(g,128):stats.hp*=1.05
+	if met(g,129):stats.dodge+=.03
+	if met(g,130):stats.luck+=.05
 ## Somebody was helped: the keepsake, and where they can be found from now on.
 static func meet(g,who:int,then:=Callable()):
 	g.S.flags["friend:%d"%who]=1

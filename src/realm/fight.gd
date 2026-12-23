@@ -70,6 +70,9 @@ var saved=false              # once in a battle a friend stands in the way
 
 func clear():
 	token+=1
+	Engine.time_scale=1.0
+	fury=null
+	streak=0
 	for c in get_children():c.queue_free()
 	units=[]
 	stage=null

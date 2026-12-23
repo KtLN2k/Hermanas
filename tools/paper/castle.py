@@ -36,3 +36,24 @@ m = m.resize((round(m.width * z), round(m.height * z)), Image.LANCZOS)
 c = Image.new("RGBA", b)
 c.alpha_composite(m, ((b[0] - m.width) // 2, (b[1] - m.height) // 2))
 c.save(OUT + "/art/realm/boss/19.webp", quality=93)
+
+# ------------------------------------------------------------------ the people of the houses on the way, and the houses
+GUEST = {23: ("doll", 420), 24: ("alma", 490), 25: ("bun", 420), 26: ("sailor", 500), 27: ("keeper", 400), 28: ("bear", 480), 29: ("fox", 440),
+         30: ("fish", 330), 31: ("sheep", 380), 32: ("wave", 440)}
+for n, (name, tall) in GUEST.items():
+    im = put(name, tall)
+    im.save(f"{OUT}/art/realm/npc/{n}.webp", quality=93)
+    if n > 30:
+        continue
+    # the photograph beside their name: the upper part of the picture, on coloured paper
+    m = Image.open(f"{OUT}/art/{name}.webp").convert("RGBA")
+    m = m.crop(m.getbbox())
+    side = min(m.width, round(m.height * (.62 if name in ("alma", "sailor", "doll") else .8)))
+    top = m.crop(((m.width - side) // 2, 0, (m.width - side) // 2 + side, side)).resize((240, 240), Image.LANCZOS)
+    if name == "fish" or name == "keeper":
+        top = m.resize((round(236 * min(1, m.width / m.height)), round(236 * min(1, m.height / m.width))), Image.LANCZOS)
+    bg = Image.new("RGBA", (256, 256), ["#f7c3d3", "#c5d9f6", "#f9dcb0", "#bfe4ee", "#cfc7ef", "#ead2b4", "#f9cbd9", "#bde3f2"][n - 23])
+    bg.alpha_composite(top, ((256 - top.width) // 2, 256 - top.height))
+    bg.convert("RGB").save(f"{OUT}/art/paper/face_{100 + n}.png")
+for k, name in enumerate(("berry", "glass", "pavilion", "tower", "library", "bread")):
+    put(name, 412, 432, 7).save(f"{OUT}/art/realm/build/{20 + k}.webp", quality=93)

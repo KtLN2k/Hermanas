@@ -538,7 +538,7 @@ const PAPER=["#bcd6f2","#f6c6da","#c9e6c0","#c3cdf0","#f7c9ad","#c4e4f3","#bfe6d
 const WASHI=["#7fb2e6","#f08fb4","#92c97c","#7f97ea","#ff9a63","#7fcdf0","#5fcdb4"]+DB.More.WASHI+["#a7a0bd","#8b74c4"]
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
 	var im=K.pic("res://art/paper/face_%d.png"%who)
-	var own=who if who<DB.PEOPLE else DB.PEOPLE+who-97
+	var own=who if who<DB.PEOPLE else who%7 if who>=100 else DB.PEOPLE+who-97
 	var q=square(at,rad*2.0)
 	sheet(q.grow(5 if rad>20 else 3),Color.WHITE if not grey else Color("#e6dfd4"),3,7 if on else 4)
 	draw_rect(q,Color(PAPER[own]).darkened(.25 if grey else 0.0))

@@ -161,6 +161,20 @@ L.castlesew=chamber('חדר התפירה',{floor:'wood',wallc:'purple',rug:[[700
  put:[['shelfbook',300,345],['rack',560,345],['rack',800,345],['shelfpotion',1140,345],['table',430,600],['stool',330,620],['stool',530,620],['table',1010,600],['crate',1190,740],['plant',220,740]]});
 L.castlenursery=chamber('חדר הילדים של הטירה',{floor:'wood',wallc:'blue',rug:[[720,650,330,110,'purple']],window:[[720,160]],
  put:[['shelfbook',1100,345],['bed1',400,480],['toys',980,560],['stool',860,540],['table',1090,690],['plant',220,740],['chestbox',300,720]]});
+// ------------------------------------------------------------------ the houses on the way
+const cottage=(name,to,o)=>Object.assign(chamber(name,o),{exit:[{to,at:[720,800],side:'out'}]});
+L.berryhouse=cottage('בית התות','grove',{floor:'wood',wallc:'red',rug:[[720,660,300,110,'red']],window:[[430,170],[1010,170]],
+ put:[['shelfbread',300,345],['shelfpotion',1140,345],['table',700,700],['stool',560,690],['stool',840,690],['stool',700,770],['toys',1080,560],['plant',220,740],['plant',1220,740],['chestbox',330,560]]});
+L.glasshouse=cottage('חממת אלמה','garden',{floor:'marble',wallc:'cream',rug:[[720,670,260,100,'blue']],window:[[320,170],[720,170],[1120,170]],
+ put:[['plant',230,390],['plant',360,380],['plant',500,390],['plant',640,380],['almond',1080,400,.6],['plant',1230,400],['plant',220,560],['plant',220,740],['plant',1220,740],['counter',1040,600],['barrel',360,740]]});
+L.springhouse=cottage('ביתן הנווה','desert',{floor:'sand',wallc:'red',rug:[[720,660,330,120,'red']],window:[[420,170],[1020,170]],
+ put:[['pillar',300,430],['pillar',1140,430],['palm',220,520,.5],['palm',1220,520,.5],['table',1010,680],['stool',890,690],['stool',1130,690],['barrel',330,730],['shelfpotion',720,345]]});
+L.lighthouse=cottage('המגדלור של קפטן מלח','coast',{floor:'wood',wallc:'blue',rug:[[720,670,280,110,'blue']],window:[[720,150]],
+ put:[['scope',1080,430],['shelfbook',330,345],['barrel',220,560],['barrel',290,540],['crate',240,740],['desk',360,690],['stool',360,760],['lamp',1220,740,.56],['chestbox',1160,620]]});
+L.nightlibrary=cottage('ספריית הלילה','lanterns',{floor:'wood',wallc:'night',rug:[[740,680,300,110,'purple']],window:[[720,150]],
+ put:[['shelfbook',300,345],['shelfbook',540,345],['shelfbook',900,345],['shelfbook',1140,345],['desk',1080,640],['stool',1080,710],['lamp',240,700,.56],['plant',1230,760],['chestbox',330,540]]});
+L.bearhut=cottage('בקתת הדבש','peaks',{floor:'wood',wallc:'cream',rug:[[740,690,280,100,'red']],window:[[960,170]],
+ put:[['hearth',720,370],['bed0',340,480],['shelfbread',1130,345],['barrel',1210,480],['barrel',1220,540],['table',1070,700],['stool',960,720],['plant',220,740]]});
 L.castletower=den('מגדל הסערה','castlehall','nightlair',{w:2300,h:2100,spawn:[1150,1920],
  room:[[940,1740,420,280],[1070,1480,160,300],[420,1240,1460,320],[300,820,420,480],[1580,820,420,480],[1070,980,160,300],[760,420,780,600]],gate:[1150,1185],lever:[[500,900],[1800,900]],
  put:[['bowl',980,1800],['bowl',1320,1800],['pillar',700,1330],['pillar',1600,1330],['bowl',360,900],['bowl',1940,900],['flag',960,500],['flag',1340,500],['bowl',840,560],['bowl',1460,560],['ruin',620,1200],['ruin',1700,1200]],

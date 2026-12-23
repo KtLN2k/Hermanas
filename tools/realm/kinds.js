@@ -19,6 +19,8 @@ const K={
  down:{f:'maze/11',s:.95,foot:[120,30],door:.5},altar:{f:'maze/12',s:.9,foot:[110,34],light:[0,-120,300,'#5fe6f0']},keypad:{f:'maze/13',s:.34,foot:[40,14]},
  sword:{f:'maze/14',s:.86,foot:[104,30],light:[0,-100,300,'#5fe6f0']},dais:{f:'maze/15',s:.9,foot:[0,0],flat:1,light:[0,-90,280,'#5fe6f0']},
  bed0:{f:'furn/bed0',s:0.38,foot:[62,46]},bed1:{f:'furn/bed1',s:0.38,foot:[62,46]},bed2:{f:'furn/bed2',s:0.38,foot:[62,46]},
+ house0:{f:'build/20',s:.8,foot:[150,30],door:.5,light:[0,-60,260,'#ffc766']},house1:{f:'build/21',s:.8,foot:[150,30],door:.5},house2:{f:'build/22',s:.8,foot:[150,30],door:.5},
+ house3:{f:'build/23',s:1.0,foot:[150,30],door:.5,light:[0,-300,420,'#ffe08a']},house4:{f:'build/24',s:.8,foot:[150,30],door:.5,light:[0,-60,300,'#ffc766']},house5:{f:'build/25',s:.8,foot:[150,30],door:.5,light:[0,-60,300,'#ffc766']},
  table:{f:'furn/table',s:.5,foot:[82,30]},counter:{f:'furn/counter',s:.5,foot:[190,30]},stool:{f:'furn/stool',s:.5,foot:[26,11]},plant:{f:'furn/plant',s:.5,foot:[30,13],sway:.012},
  shelfpotion:{f:'furn/shelfpotion',s:.5,foot:[118,16]},shelfbook:{f:'furn/shelfbook',s:.5,foot:[118,16]},shelfbread:{f:'furn/shelfbread',s:.5,foot:[118,16]},rack:{f:'furn/rack',s:.5,foot:[118,16]},
  hearth:{f:'furn/hearth',s:.5,foot:[110,22],light:[0,-60,420,'#ff9a3c']},oven:{f:'furn/oven',s:.5,foot:[110,26],light:[0,-60,360,'#ff9a3c']},anvil:{f:'furn/anvil',s:.5,foot:[50,18]},

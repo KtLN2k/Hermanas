@@ -18,7 +18,7 @@ const Tower=preload("res://src/realm/tower.gd")
 const Castle=preload("res://src/realm/castle.gd")
 const Together=preload("res://src/realm/together.gd")
 const People=preload("res://src/realm/people.gd")
-static var TALES:Dictionary=Book.TALES.merged(White.TALES).merged(Sewn.TALES).merged(Friends.TALES).merged(Chain.TALES)       # new stories go at the end: S.flags.follow is a place in this list
+static var TALES:Dictionary=Book.TALES.merged(White.TALES).merged(Sewn.TALES).merged(Friends.TALES).merged(Chain.TALES).merged(DB.Guests.TALES)       # new stories go at the end: S.flags.follow is a place in this list
 
 ## Something small to pick up, floating in its own light.
 class Keepsake extends Node2D:
@@ -127,6 +127,9 @@ static func ready(g,key:String)->bool:
 ## Whether somebody has left home and waits where a story of theirs begins or goes on.
 static func busy_with(g,who:int)->bool:
 	return TALES.keys().any(func(k):return int(TALES[k].who)==who and ready(g,k))
+## Somebody met on the way who has a home and stays in it: see guests_book.gd.
+static func guest(key:String)->bool:return int(TALES[key].who)>=100
+static func home(key:String)->String:return TALES[key].get("home",TALES[key].region)
 static func got(g,key:String,i:int)->bool:return g.S.flags.has("tale:%s:%d"%[key,i])
 static func count(g,key:String)->int:
 	var n=0
@@ -135,6 +138,7 @@ static func count(g,key:String)->int:
 static func den_open(g,den:String)->bool:
 	if den=="meadow":return opening(g)==0
 	if den=="castle":return Castle.step(g)>0
+	if DB.Guests.HOUSE.has(den):return opening(g)==0
 	for key in TALES:if TALES[key].get("den","")==den:return state(g,key)>0
 	return false
 ## The words of a story: the sisters, whoever tells it, and everyone who is not a person met on the way.
@@ -150,6 +154,7 @@ static func hint(g,key:String)->String:
 	var t=TALES[key]
 	if waits(g,key):return "לפגוש את %s ב%s"%[t.boss.name,DB.REGION_NAME[t.region]]
 	if t.has("den"):return "להגיע ללב המקום: "+JSON_name(t.den) if g.S.map!=t.den else "למצוא את %s"%t.boss.name if g.world.flag("gate") else "למשוך בשתי הידיות ולפתוח את השער"
+	if guest(key) and count(g,key)==3:return "לחזור אל "+DB.speaker(str(int(t.who)))
 	return "%s: %d מתוך 3, %s"%[t.items.name,count(g,key),DB.REGION_NAME[t.region]]
 static var names={}
 static func JSON_name(id:String)->String:
@@ -183,12 +188,13 @@ static func target(g)->Array:
 	if key=="":return []
 	var t=TALES[key]
 	if state(g,key)==1 and t.has("den"):return [t.den,null]
-	if g.S.map!=t.region:return [t.region,null]
+	var place=home(key) if guest(key) and (state(g,key)==0 or count(g,key)==3 and not t.has("boss")) else str(t.region)
+	if g.S.map!=place:return [place,null]
 	var best=null
 	for s in w.spots:
 		if s.kind=="tale" and s.get("key","")==key and (best==null or s.p.distance_to(w.here())<best.distance_to(w.here())):best=s.p
 	if waits(g,key) and w.tale_boss!=null:best=w.tale_boss.position
-	return [t.region,best] if best!=null else []
+	return [place,best] if best!=null else []
 static func den_target(g)->Array:
 	var w=g.world
 	var best=null
@@ -226,7 +232,8 @@ static func populate(w):
 			w.people.append(a)
 			w.tales.append(a)
 			w.tale_boss=a
-		if t.region!=w.id:continue
+		if guest(key):resident(w,key)
+		if t.region!=w.id or guest(key) and state(g,key)==0:continue
 		if ready(g,key):
 			var a=teller(w,int(t.who),Vector2(t.at[0],t.at[1]))
 			w.spots.append({"p":a.position+Vector2(0,30),"r":112,"kind":"tale","role":"teller","key":key,"who":a,"text":"להקשיב: "+t.name})
@@ -234,8 +241,30 @@ static func populate(w):
 			for i in 3:
 				if got(g,key,i):continue
 				keepsake(w,Vector2(t.items.at[i][0],t.items.at[i][1]),t.items.pic,{"kind":"tale","role":"item","key":key,"i":i,"text":"להרים: "+t.items.name})
+## Whoever lives in one of the houses on the way, and whoever lives with them.
+static func resident(w,key:String):
+	var g=w.g
+	var t=TALES[key]
+	if opening(g)>0:return
+	var n=state(g,key)
+	var now=[home(key)]+t.at
+	if n==2 and t.has("settle"):now=t.settle
+	if now[0]!=w.id:return
+	var a=teller(w,int(t.who),Vector2(now[1],now[2]))
+	var name=DB.speaker(str(int(t.who)))
+	w.spots.append({"p":a.position+Vector2(0,30),"r":112,"kind":"tale","role":"teller" if ready(g,key) else "guest","key":key,"who":a,"text":"להקשיב: "+t.name if ready(g,key) else "לדבר עם "+name})
+	if t.has("beside"):teller(w,100+int(t.beside[0]),Vector2(t.beside[1],t.beside[2])).face=-1
 static func teller(w,who:int,at:Vector2):
 	if who<3:return girl(w,who,at)
+	if who>=100:
+		var p=w.person("npc",who-100,w.nearest(at),.5 if who in [128,131] else .44)
+		p.walk=null
+		if who in [130,132]:p.gait="fly"
+		p.set_meta("roam",false)
+		p.set_meta("home",p.position)
+		w.people.append(p)
+		w.tales.append(p)
+		return p
 	var a=Actor.new()
 	a.setup("npc",6,.44)
 	a.walk=null
@@ -292,6 +321,13 @@ static func visit(g,s):
 				g.sound("sfx_perfect")
 				g.toast(hint(g,s.key),"loot/b20.webp"))
 		"tower_door":Tower.greet(g)
+		"guest":
+			var t=TALES[s.key]
+			var n=state(g,s.key)
+			s.who.act("talk")
+			if n==1 and count(g,s.key)==3 and not t.has("boss"):g.say(t.end.duplicate(),func():told(g,s.key))
+			elif n==0:g.say([["npc/%d"%(int(t.who)-100),"בואו שוב אחרי שתמצאו עוד חותם. יהיה לי אז מה לספר."]])
+			else:g.say((t.later if n==2 else t.mid).duplicate())
 		"friend":
 			s.who.act("talk")
 			People.talk(g,int(s.n))
@@ -307,7 +343,7 @@ static func visit(g,s):
 			var rows=cast(g,[t.found[n]],int(t.who))
 			if rows.is_empty():rows=[["2",t.found[n][1]]]
 			if n<2:g.say(rows,func():g.toast(hint(g,s.key),t.items.pic))
-			elif t.has("boss"):g.say(rows,func():g.toast(hint(g,s.key),t.items.pic))
+			elif t.has("boss") or guest(s.key):g.say(rows,func():g.toast(hint(g,s.key),t.items.pic))
 			else:g.say(rows+cast(g,t.end,int(t.who)),func():told(g,s.key))
 static func told(g,key:String):
 	var t=TALES[key]
@@ -327,6 +363,7 @@ static func told(g,key:String):
 		if key=="white9":g.scr.open("drawing")
 		elif key=="thread8":g.scr.open("string")
 		elif key=="chain11":g.scr.open("chain")
+		elif guest(key):People.gave(g,int(t.who))
 		elif t.has("join"):helped(g,int(t.join)))
 ## Fights that belong to a story end here instead of on the map.
 static func won(g,what:String):

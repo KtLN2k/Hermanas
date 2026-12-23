@@ -1203,13 +1203,14 @@ func shared(u,id:String,r:Rect2):
 		hearts(u,Vector2(x-(58 if q[2].size()<3 else 140),r.position.y+51),int(q[3]),7,18)
 ## Everyone who was helped on the way: what they gave, and where to find them.
 func people(u):
-	var n=0
-	for k in People.ALL.size():
-		var i=People.ALL[k]
+	var all=People.ALL+People.GUEST.keys()
+	var n=all.filter(func(i):return People.met(g,i)).size()
+	scroller(u,Rect2(76,152,12,572),ceili(all.size()/2.0),5)
+	for k in mini(10,all.size()-scroll*2):
+		var i=all[k+scroll*2]
 		var ok=People.met(g,i)
-		if ok:n+=1
-		var r=Rect2(1332-(k%2+1)*622+(k%2)*4,152+(k/2)*116,612,108)
-		u.card(r,Color("#141d4e") if ok else Color(.05,.07,.2,.5),Color(DB.TINT[i]) if ok else Color("#5c5a78"),1,14)
+		var r=Rect2(1332-(k%2+1)*618+(k%2)*4,152+(k/2)*116,608,108)
+		u.card(r,Color("#141d4e") if ok else Color(.05,.07,.2,.5),People.tint(i) if ok else Color("#5c5a78"),1,14)
 		var at=Vector2(r.end.x-60,r.get_center().y+4)
 		if not ok:
 			u.sheet(u.square(at,74),Color("#e9dfcd"),3,3,.03)
@@ -1217,13 +1218,14 @@ func people(u):
 			u.say("עוד לא נפגשנו",Vector2(r.end.x-118,r.get_center().y),18,SOFT,1)
 			continue
 		u.face(i,at,38)
-		var q=People.KEEP[i]
-		u.say(DB.SIS[i],Vector2(r.end.x-118,r.position.y+25),22,GOLD,1)
-		u.say(q[4],Vector2(r.end.x-134-u.width(DB.SIS[i],22),r.position.y+26),15,SOFT,1,290)
+		var q=People.card(i)
+		var name_=People.name_of(i)
+		u.say(name_,Vector2(r.end.x-118,r.position.y+25),22,GOLD,1,240)
+		u.say(q[3],Vector2(r.end.x-134-minf(240,u.width(name_,22)),r.position.y+26),15,SOFT,1,330-minf(240,u.width(name_,22))+30)
 		u.say(q[0],Vector2(r.end.x-118,r.position.y+56),17,PALE,1,350)
 		u.say(q[1],Vector2(r.end.x-118,r.position.y+82),16,GOOD,1,370)
-		u.slot("",u.square(Vector2(r.position.x+54,r.get_center().y),66),q[2],Color(DB.TINT[i]))
-	u.say("%d מתוך %d. מי שעזרתן לו, משאיר לכן משהו."%[n,People.ALL.size()],Vector2(560,120),18,SOFT,0,640)
+		u.slot("",u.square(Vector2(r.position.x+54,r.get_center().y),66),q[2],People.tint(i))
+	u.say("%d מתוך %d. מי שעזרתן לו, משאיר לכן משהו."%[n,all.size()],Vector2(560,120),18,SOFT,0,640)
 # ------------------------------------------------------------------ the painted map
 func atlas(u,travel:bool):
 	u.window(Rect2(60,46,1320,732),"לאן פותחים את השער?" if travel else "ממלכת החלומות")
@@ -1342,7 +1344,7 @@ func stories(u):
 		u.card(r,Color(.05,.07,.2,.6) if n==2 else Color("#141d4e"),GOLD if Tales.followed(g)==key else Color("#5c5a78"),2 if Tales.followed(g)==key else 1,14)
 		u.face(int(t.who),Vector2(r.end.x-50,r.get_center().y),29,false,n==2)
 		u.say(t.name,Vector2(r.end.x-98,r.position.y+27),23,SOFT if n==2 else GOLD,1)
-		u.say("הסיפור סופר" if n==2 else Tales.hint(g,key) if n==1 else "%s מחכה ב%s"%[DB.speaker("dudido") if int(t.who)==Tales.DUDU else DB.speaker("nila") if int(t.who)==Tales.NILA else DB.SIS[int(t.who)],DB.REGION_NAME[t.region]],Vector2(r.end.x-98,r.position.y+59),19,SOFT if n==2 else PALE,1,760)
+		u.say("הסיפור סופר" if n==2 else Tales.hint(g,key) if n==1 else "%s מחכה ב%s"%[DB.speaker("dudido") if int(t.who)==Tales.DUDU else DB.speaker("nila") if int(t.who)==Tales.NILA else DB.speaker(str(int(t.who))),DB.REGION_NAME[t.region]],Vector2(r.end.x-98,r.position.y+59),19,SOFT if n==2 else PALE,1,760)
 		if n==2:u.star(Vector2(r.position.x+50,r.get_center().y),16,Color("#ffd65c"))
 		else:u.button("follow%d"%k,Rect2(r.position.x+18,r.position.y+16,210,54),"להפסיק לעקוב" if Tales.followed(g)==key else "לכוון את החץ",func():
 			Tales.follow(g,"" if Tales.followed(g)==key else key)

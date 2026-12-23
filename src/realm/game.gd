@@ -785,6 +785,7 @@ func happen(what:String):
 		"thunder":
 			lightning()
 			quake(.5)
+		"flash":sky.bolt=1.0
 		"bell":
 			sound("sfx_spot",-2)
 			sound("sfx_perfect",-9)
