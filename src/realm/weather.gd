@@ -22,6 +22,8 @@ var gust=0.0
 var evening=0.0
 var dusk=0.0
 var drops=[]
+var blow=0.0                 # a sudden gust, seconds left
+var bolt=0.0                 # lightning, fading
 var g
 
 func clock()->float:return fposmod(float(g.S.get("sky_time",0.0)),DAY)
@@ -70,10 +72,13 @@ func set_biome(b:String):
 	for i in a[1]:bits.append([Vector2(randf()*1500,randf()*860),randf()*TAU,randf_range(.6,1.4),Color(a[2].pick_random())])
 func _process(dt):
 	if not visible:return
+	blow=maxf(0,blow-dt)
+	bolt=maxf(0,bolt-dt*1.5)
 	if g.mode=="field" and not g.locked() and not g.world.frozen:
 		if float(g.S.sky_time)+dt>=DAY:g.S.lights=[]
 		g.S.sky_time=fposmod(float(g.S.sky_time)+dt,DAY)
 	sample()
+	if blow>0:wind+=smoothstep(0.0,.8,blow)*(.7 if g.conf.reduce else 3.2)
 	if g.conf.reduce:dt*=.45
 	t+=dt
 	var c=g.world.cam.position
@@ -130,6 +135,8 @@ func atmosphere(screen:Rect2):
 
 func _draw():
 	var screen=Rect2(0,0,1440,810)
+	if g.dim>0:draw_rect(screen,Color(.05,.04,.2,.42*g.dim))
+	if bolt>0:draw_rect(screen,Color(.8,.88,1,(.16 if g.conf.reduce else .5)*bolt*bolt*(1.0 if fmod(bolt,.34)>.09 else .3)))
 	if dusk>0:draw_rect(screen,Color(1,.49,.2,.105*dusk))
 	if evening>0:draw_rect(screen,Color(.06,.09,.32,.28*evening))
 	if biome=="desert":draw_rect(screen,Color(.99,.69,.36,.105*gust))

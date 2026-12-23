@@ -878,6 +878,11 @@ func enter(s):
 		g.toast(Tales.open_goal(g))
 		turn_back(s)
 		return
+	var shut=Tales.Castle.blocks(g,str(s.to))
+	if shut!="":
+		g.toast(shut)
+		turn_back(s)
+		return
 	if s.kind=="lair" and not Trail.lair_open(g,id):
 		g.toast("המאורה עוד סגורה. "+Trail.hint(g))
 		path=[nearest(here()+Vector2(0,150))]
@@ -901,13 +906,13 @@ func enter(s):
 		create_tween().tween_property(d,"light:a",0.0,.25)
 		await get_tree().create_timer(.2).timeout
 		frozen=false
-		g.travel(s.to,id)
+		g.cross(s.to,id,"in")
 		return
 	if int(s.get("need",0))>int(g.S.seals):
 		g.toast("הדרך נעולה. צריך %d חותמות כוכב, ויש לכן %d."%[s.need,g.S.seals])
 		turn_back(s)
 		return
-	g.travel(s.to,id)
+	g.cross(s.to,id,str(s.get("side","in")))
 func turn_back(s):
 	var back=Vector2(m.w,m.h)*.5-s.p
 	match s.get("side","in"):

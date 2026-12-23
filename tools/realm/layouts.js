@@ -95,7 +95,7 @@ L.temple={name:'היכל הזמן',w:3000,h:2300,biome:'temple',tune:'battle',da
  chest:[[300,1440,4,'gear'],[2700,1440,4,'gear'],[1130,880,4,'gear'],[1870,880,4,'potions']],letter:[[540,1440],[2440,1440],[1500,920]],scatter:[],border:[]};
 // rooms behind the doors
 const room=(name,put,npc,extra)=>Object.assign({name,w:1440,h:900,biome:'room',tune:'town',safe:1,wall:250,room:[[170,330,1100,480]],spawn:[720,740],put,npc:npc||[],exit:[{to:'village',at:[720,800],side:'out'}],scatter:[],border:[],path:[]},extra||{});
-L.home=room('הבית שלנו',[['bed0',330,480],['bed1',570,480],['bed2',800,480],['shelfbook',1060,345],['table',1030,620],['stool',920,640],['stool',1140,640],['plant',1220,380],['toybox',0,0],['lamp',220,700]].filter(p=>p[0]!=='toybox'),[],{floor:'wood',wallc:'cream',rug:[[560,640,330,110,'blue']],window:[[450,170],[690,170]]});
+L.home=room('הבית שלנו',[['bed0',330,480],['bed1',570,480],['bed2',800,480],['shelfbook',1060,345],['table',1030,620],['stool',920,640],['stool',1140,640],['plant',1220,380],['toybox',0,0],['lamp',220,700,.56]].filter(p=>p[0]!=='toybox'),[],{floor:'wood',wallc:'cream',rug:[[560,640,330,110,'blue']],window:[[450,170],[690,170]]});
 L.bakery=room('המאפייה',[['oven',330,370],['shelfbread',640,345],['shelfbread',900,345],['counter',760,540],['barrel',1180,400],['crate',1100,390],['table',360,690],['stool',260,710],['stool',460,710],['plant',1220,760]],[[1,760,480]],{floor:'tile',wallc:'cream',rug:[[760,680,260,70,'red']],window:[[1130,170]]});
 L.smithy=room('נפחיית הגחלת',[['hearth',360,370],['anvil',520,520],['rack',760,345],['rack',1040,345],['counter',860,560],['barrel',1200,420],['crate',1180,740],['barrel',230,600]],[[2,700,500]],{floor:'stone',wallc:'stone',rug:[]});
 L.observatory=room('ספריית הכוכבים',[['shelfbook',320,345],['shelfbook',570,345],['shelfbook',870,345],['shelfbook',1120,345],['scope',1080,600],['desk',420,580],['stool',420,640],['plant',220,760]],[[0,720,500]],{floor:'marble',wallc:'blue',rug:[[720,620,270,120,'blue']],window:[[720,150]]});
@@ -142,3 +142,26 @@ L.grotto=den('מערת הנטיפים','peaks','icelair',{w:2300,h:2000,spawn:[4
  room:[[260,1640,420,280],[400,1320,160,360],[260,940,520,420],[740,1060,520,170],[1200,860,560,560],[1700,1060,340,170],[1960,760,240,700],[1420,560,160,340],[1160,220,720,400]],gate:[1500,760],lever:[[2080,840],[2080,1380]],
  put:[['bowl',320,1700],['bowl',620,1700],['sapphire',340,1060],['sapphire',700,1290],['bowl',1260,960],['bowl',1700,960],['sapphire',1300,1350],['bowl',2010,1120],['sapphire',1240,330],['sapphire',1800,330],['bowl',1360,320],['bowl',1660,320]],
  foe:[[46,540,1160,2],[18,1480,1100,2],[44,1480,1300,2],[29,2070,1100,2]],chest:[[320,1280,2,'gear'],[1700,1340,2,'potions'],[1780,560,3,'gear']],spike:[[480,1480],[980,1145]]});
+// ------------------------------------------------------------------ the castle that folded itself away
+L.castle={name:'חצר הטירה',w:2400,h:1900,biome:'night',tune:'night',dark:.26,spawn:[1200,1740],
+ plaza:[[1200,1050,330,210]],
+ path:[[110,[1200,1900],[1190,1500],[1200,1250]],[110,[1200,860],[1196,640],[1193,440]],[80,[880,1050],[560,1000],[430,760]],[80,[1520,1050],[1860,1010],[1990,780]]],
+ pond:[[430,1430,210,120],[1980,1420,210,120]],
+ put:[['b7',1200,430],['fountain',1200,1030],['shrine',860,1330],['flag',940,470],['flag',1460,470],['lamp',1040,700],['lamp',1360,700],['lamp',820,930],['lamp',1580,930],['lamp',1040,1390],['lamp',1360,1390],['bench0',0,0]].filter(p=>p[0]!=='bench0'),
+ exit:[{to:'lanterns',at:[1200,1900],side:'s'},{to:'castlehall',at:[1193,440],side:'n',gate:1}],
+ foe:[[8,620,1240,2],[9,1800,1240,2],[41,1960,960,2]],npc:[],chest:[[330,640,0,'gear'],[2080,640,0,'potions']],letter:[],
+ scatter:[['berry',18,170],['almond',7,260]],border:['almond','fir','almond']};
+L.castlehall={name:'היכל הקיפולים',w:2400,h:1900,biome:'temple',tune:'town',dark:.10,wall:150,path:[],spawn:[1200,1700],
+ room:[[960,1500,480,320],[1090,1300,220,240],[620,620,1160,720],[200,900,460,190],[1740,900,460,190],[1090,300,220,360]],
+ put:[['pillar',760,760],['pillar',1000,700],['pillar',1400,700],['pillar',1640,760],['pillar',700,1240],['pillar',1700,1240],['bowl',880,690],['bowl',1520,690],['flag',1120,690],['flag',1280,690],['bowl',1010,1560],['bowl',1390,1560],['almond',560,960],['almond',1840,960]],
+ exit:[{to:'castle',at:[1200,1840],side:'s'},{to:'castlesew',at:[200,1010],side:'w'},{to:'castlenursery',at:[2200,1010],side:'e'},{to:'castletower',at:[1200,310],side:'n'}],
+ foe:[],safe:1,npc:[],chest:[[660,1290,0,'gold'],[1740,1290,1,'gear']],letter:[],scatter:[],border:[]};
+const chamber=(name,o)=>Object.assign({name,w:1440,h:900,biome:'room',tune:'town',safe:1,wall:250,spawn:[720,740],room:[[170,330,1100,480]],path:[],scatter:[],border:[],exit:[{to:'castlehall',at:[720,800],side:'out'}],npc:[]},o);
+L.castlesew=chamber('חדר התפירה',{floor:'wood',wallc:'purple',rug:[[700,650,330,110,'red']],window:[[420,170],[980,170]],
+ put:[['shelfbook',300,345],['rack',560,345],['rack',800,345],['shelfpotion',1140,345],['table',430,600],['stool',330,620],['stool',530,620],['table',1010,600],['crate',1190,740],['plant',220,740]]});
+L.castlenursery=chamber('חדר הילדים של הטירה',{floor:'wood',wallc:'blue',rug:[[720,650,330,110,'purple']],window:[[720,160]],
+ put:[['shelfbook',1100,345],['bed1',400,480],['toys',980,560],['stool',860,540],['table',1090,690],['plant',220,740],['chestbox',300,720]]});
+L.castletower=den('מגדל הסערה','castlehall','nightlair',{w:2300,h:2100,spawn:[1150,1920],
+ room:[[940,1740,420,280],[1070,1480,160,300],[420,1240,1460,320],[300,820,420,480],[1580,820,420,480],[1070,980,160,300],[760,420,780,600]],gate:[1150,1185],lever:[[500,900],[1800,900]],
+ put:[['bowl',980,1800],['bowl',1320,1800],['pillar',700,1330],['pillar',1600,1330],['bowl',360,900],['bowl',1940,900],['flag',960,500],['flag',1340,500],['bowl',840,560],['bowl',1460,560],['ruin',620,1200],['ruin',1700,1200]],
+ foe:[[8,760,1430,2],[25,1540,1430,2],[41,440,1080,2],[9,1860,1080,2]],chest:[[460,1420,0,'potions'],[1840,1420,2,'gear'],[1460,900,3,'gear']],spike:[[1150,1620]]});

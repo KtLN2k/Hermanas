@@ -6,7 +6,10 @@ const lg=(g,x0,y0,x1,y1,...c)=>{const q=g.createLinearGradient(x0,y0,x1,y1);c.fo
 const box=(g,x,y,w,h,r,fill,lw=3)=>{g.beginPath();g.roundRect(x,y,w,h,r);g.fillStyle=fill;g.fill();if(lw){g.lineWidth=lw;g.strokeStyle=INK;g.stroke();}};
 const star=(g,x,y,r,n=4,k=.34)=>{g.beginPath();for(let i=0;i<n*2;i++){const a=i*Math.PI/n-Math.PI/2,q=i%2?r*k:r;g[i?'lineTo':'moveTo'](x+Math.cos(a)*q,y+Math.sin(a)*q);}g.closePath();};
 export async function room(m,K){const c=mk(m.w,m.h),g=c.getContext('2d'),R=rng(m.id.length*77+m.id.charCodeAt(0)),[fx,fy,fw,fh]=m.geo.rooms[0],wh=m.wall,wt=fy-wh,[a,b,d]=WALL[m.wallc];
- g.fillStyle=lg(g,0,0,0,m.h,'#171332','#0a0818');g.fillRect(0,0,m.w,m.h);for(let i=0;i<70;i++){g.fillStyle=`rgba(255,235,190,${R()*.35})`;star(g,R()*m.w,R()*m.h,2+R()*3);g.fill();}
+ // the room is a picture glued to a page of the notebook: ruled lines around it, small drawings in the margin, and its shadow
+ g.fillStyle='#fbf1dc';g.fillRect(0,0,m.w,m.h);g.strokeStyle='rgba(196,160,120,.34)';g.lineWidth=2;for(let y=34;y<m.h;y+=34){g.beginPath();g.moveTo(0,y);g.lineTo(m.w,y);g.stroke();}
+ for(let i=0;i<34;i++){g.fillStyle=['rgba(238,127,159,.5)','rgba(127,178,230,.5)','rgba(244,183,63,.55)','rgba(146,201,124,.5)'][i%4];star(g,R()*m.w,R()*m.h,4+R()*7);g.fill();}
+ g.save();g.shadowColor='rgba(60,30,60,.45)';g.shadowBlur=26;g.shadowOffsetX=6;g.shadowOffsetY=12;g.fillStyle='#fff';g.beginPath();g.roundRect(fx-38,wt-38,fw+76,fh+wh+76,22);g.fill();g.restore();
  box(g,fx-26,wt-26,fw+52,wh+fh+52,20,lg(g,0,wt,0,fy+fh,'#7a4a2a','#4a2a1a'),5);box(g,fx-14,wt-14,fw+28,wh+fh+28,12,'#c9974a',3);
  g.save();g.beginPath();g.rect(fx,fy,fw,fh);g.clip();
  if(m.floor==='wood'){const ph=40;for(let j=0;j*ph<fh;j++){let x=fx-R()*160;while(x<fx+fw){const w=180+R()*120,t=['#b9793f','#a96a35','#c58a4c','#b3723a'][R()*4|0];box(g,x,fy+j*ph,w,ph,2,lg(g,0,fy+j*ph,0,fy+j*ph+ph,t,'#94592c'),2);g.strokeStyle='rgba(70,35,18,.35)';g.lineWidth=1.4;for(let k=0;k<3;k++){const y=fy+j*ph+8+k*11;g.beginPath();g.moveTo(x+14,y);g.bezierCurveTo(x+w*.3,y+R()*8-4,x+w*.6,y+R()*8-4,x+w-14,y);g.stroke();}g.fillStyle=INK;for(const q of[8,w-8]){g.beginPath();g.arc(x+q,fy+j*ph+ph/2,2,0,7);g.fill();}x+=w;}}}

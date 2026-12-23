@@ -14,6 +14,7 @@ const Screens=preload("res://src/realm/screens.gd")
 const Weather=preload("res://src/realm/weather.gd")
 const Paper=preload("res://src/realm/paper.gd")
 const Trail=preload("res://src/realm/trail.gd")
+const People=preload("res://src/realm/people.gd")
 const Tales=preload("res://src/realm/tales.gd")
 const Tower=preload("res://src/realm/tower.gd")
 const Cover=preload("res://src/realm/cover.gd")
@@ -136,7 +137,7 @@ func crew(one:String,girls:String,mixed:String)->String:
 	return one if t.size()==1 else mixed if t.any(func(i):return DB.MALE[i]) else girls
 func set_team(list:Array):
 	if list.is_empty() or list.size()>4:return
-	S.team=list
+	S.team=list.filter(func(i):return int(i)<DB.HEROES)
 	if not int(S.lead) in list:
 		S.lead=int(list[0])
 		if mode=="field" and not world.dolls.is_empty():world.refresh()
@@ -364,7 +365,10 @@ func _process(dt):
 		if checkpoint>=45:store()
 	S.time=float(S.time)+(dt if mode=="field" and scr.name=="" else 0.0)
 	intro+=dt
-	if mode=="prologue":prologue.age+=dt
+	dim=move_toward(dim,dim_to,dt*1.6)
+	if mode=="prologue":
+		prologue.age+=dt
+		prologue.pass_time(self,dt)
 	if not larder.is_empty() and Engine.get_process_frames()%4==0:fetch()
 	var even=minf(dt,.034)
 	veil=move_toward(veil,veil_to,even*2.6)
@@ -615,6 +619,7 @@ func start(resume:bool):
 		mode="prologue"
 		prologue.page=0
 		prologue.age=0
+		prologue.gone=-1.0
 		if cover:cover.visible=false
 		alone()
 		for i in 3:ui.models[i].dress(i,looks(i))
@@ -659,6 +664,55 @@ func travel(to:String,from:String):
 	veil_text=""
 	busy=false
 	greet()
+## Walking over the edge of a page: the old page slides away on one side, the next one comes in from the other,
+## and the walk simply goes on.
+const WAY={"e":Vector2.RIGHT,"w":Vector2.LEFT,"n":Vector2.UP,"s":Vector2.DOWN,"in":Vector2.UP,"out":Vector2.DOWN}
+var old_page:CanvasLayer
+func cross(to:String,from:String,side:String):
+	if conf.reduce or sideways or not WAY.has(side) or DisplayServer.get_name()=="headless":
+		await travel(to,from)
+		return
+	if busy:return
+	busy=true
+	release_stick()
+	sound("sfx_leaf%d"%(randi()%3+1),-3)
+	var hide_=create_tween()
+	hide_.tween_property(ui,"modulate:a",0.0,.09)
+	await hide_.finished
+	await RenderingServer.frame_post_draw
+	var full=get_viewport().get_visible_rect().size
+	var over=TextureRect.new()
+	over.texture=ImageTexture.create_from_image(get_viewport().get_texture().get_image())
+	over.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	over.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	over.size=full
+	var way=WAY[side]
+	for q in [[Color(.1,.04,.14,.22),26.0],[Color("#fff6e2"),9.0]]:       # the edge of the sheet that leaves, and its shadow on the one below
+		var r=ColorRect.new()
+		r.color=q[0]
+		r.size=Vector2(q[1],full.y) if way.x!=0 else Vector2(full.x,q[1])
+		r.position=Vector2(full.x if way.x>0 else -q[1],0) if way.x!=0 else Vector2(0,full.y if way.y>0 else -q[1])
+		over.add_child(r)
+	if old_page==null:
+		old_page=CanvasLayer.new()
+		old_page.layer=4
+		add_child(old_page)
+	old_page.add_child(over)
+	paper.slide=way
+	arrive(to,from)
+	await get_tree().process_frame
+	await steady()
+	var go=create_tween().set_parallel()
+	go.tween_method(func(k):
+		over.position=-way*full*k
+		paper.slide=way*(1.0-k),0.0,1.0,.78).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	if side in ["e","w","n","s"]:world.path=[world.nearest(world.here()+way*150)]
+	await go.finished
+	over.queue_free()
+	paper.slide=Vector2.ZERO
+	create_tween().tween_property(ui,"modulate:a",1.0,.22)
+	busy=false
+	greet()
 func arrive(to:String,from:="",at=null):
 	world.visible=true
 	if cover:
@@ -675,7 +729,7 @@ func arrive(to:String,from:="",at=null):
 	if world.m.safe and not to.begins_with("lair_"):S.rest=[to,S.at[0],S.at[1]]
 	store()
 func greet():
-	if Tales.open_greet(self):return
+	if Tales.open_greet(self) or Tales.Castle.greet(self):return
 	var m=S.map
 	if S.flags.get("met:"+m,0)==0 and DB.STORY.has(m):
 		S.flags["met:"+m]=1
@@ -697,7 +751,7 @@ func among(rows:Array)->Array:
 func speak(id:String,then:=Callable()):say(DB.STORY[id].duplicate()+Tales.voices(self,"story",id),then)
 func say(rows:Array,then:=Callable()):
 	release_stick()
-	talk=rows if not L.on else rows.map(func(q):return [q[0],L.t(str(q[1]))])
+	talk=rows if not L.on else rows.map(func(q):return [q[0],L.t(str(q[1]))]+q.slice(2))
 	talk_at=0
 	talk_t=0
 	talk_done=then
@@ -705,6 +759,7 @@ func say(rows:Array,then:=Callable()):
 	speaking()
 ## the one who speaks moves with her words: the leader talks, waves, wonders, gasps
 func speaking():
+	if talk_at<talk.size() and talk[talk_at].size()>2:happen(str(talk[talk_at][2]))
 	if mode!="field" or talk_at>=talk.size() or world.dolls.is_empty():return
 	var who=str(talk[talk_at][0])
 	var line=str(talk[talk_at][1])
@@ -720,6 +775,38 @@ func speaking():
 	for s in world.spots:
 		if s.kind=="npc" and s.has("who") and is_instance_valid(s.who) and s.who.position.distance_to(world.here())<260:
 			s.who.act("talk" if who.length()>1 else "look")
+## What happens around them while a line is spoken: the third word of a row.
+var dim=0.0                  # how far the light has gone down for a quiet line
+var dim_to=0.0
+func happen(what:String):
+	dim_to=0.0
+	match what:
+		"quake":quake(1.0)
+		"thunder":
+			lightning()
+			quake(.5)
+		"bell":
+			sound("sfx_spot",-2)
+			sound("sfx_perfect",-9)
+			if not conf.reduce:world.shake=maxf(world.shake,3)
+		"knock":
+			sound("sfx_door",-2)
+			quake(.25)
+		"gust":sky.blow=2.6
+		"hush":dim_to=1.0
+## The ground moves: the table trembles, the cut-outs sway, and scraps of paper come loose.
+func quake(power:float):
+	sound("sfx_burst",-8)
+	sound("sfx_shadow",-3)
+	paper.quake(power)
+	if conf.reduce:return
+	world.shake=maxf(world.shake,16*power)
+	if Input.get_connected_joypads().size()>0:Input.start_joy_vibration(0,.3*power,.6*power,.6)
+	if touch_mode:Input.vibrate_handheld(int(260*power))
+func lightning():
+	sound("sfx_beam",-4)
+	sky.bolt=1.0
+	if not conf.reduce:scr.flash=maxf(scr.flash,.5)
 func next_line():
 	var full=talk[talk_at][1].length()/42.0
 	if talk_t<full:
@@ -732,6 +819,7 @@ func next_line():
 	else:speaking()
 func end_talk():
 	talk=[]
+	dim_to=0.0
 	if mode=="field" and not world.dolls.is_empty() and world.lead().clip in ["talk","think"]:world.lead().play(0)
 	var f=talk_done
 	talk_done=Callable()
@@ -742,6 +830,14 @@ func toast(s:String,icon:=""):
 		return
 	toasts.append([s,3.4,icon])
 	if toasts.size()>4:toasts.pop_front()
+## How many come at once: alone she meets one at a time, near the village they come in pairs, and far away in whole packs.
+func pack_size(tier:float,crowd:int,seen:int)->int:
+	if crowd==1 or int(S.fights)<3:return 1 if crowd==1 else mini(2,seen)
+	var luck=randf()
+	if tier<1:return 1 if luck<.18 else 2 if luck<.85 else 3
+	if tier<3:return 2 if luck<.55 or crowd<3 else 3
+	if tier<6:return 2 if luck<.28 or crowd<3 else 3 if luck<.80 else 4
+	return 2 if luck<.14 else 3 if luck<.60 else 4
 ## A treasure card: [[icon,name,tint,count],…]
 func show_found(title_:String,rows:Array,then:=Callable()):
 	release_stick()
@@ -1004,7 +1100,9 @@ func stats(i:int,trial:Dictionary={})->Dictionary:
 			for k in DB.SET_PERK[s]:o[k]+=DB.SET_PERK[s][k]
 		elif sets[s]>=4:o.set=maxi(o.set,1)
 	var m=1.0+o.allup+[0.0,.05,.1][o.set]+(.05 if S.flags.get("bless",0)>0 else 0.0)
-	for k in ["hp","mp","atk","def"]:o[k]=roundf(o[k]*m)
+	for k in ["hp","mp","atk","def"]:o[k]*=m
+	People.share(self,o)
+	for k in ["hp","mp","atk","def"]:o[k]=roundf(o[k])
 	return o
 ## Whether somebody else in the party wears the other half.
 func paired(i:int,other:String)->bool:
@@ -1236,8 +1334,7 @@ func encounter(f,first:int):
 	var crowd=team().size()
 	var pool=[]
 	for q in world.m.foes:if int(q[0])!=f.id:pool.append(int(q[0]))
-	var n=int(f.get_meta("count"))+(1 if randf()<.35 and int(S.fights)>2 else 0)
-	n=mini(n,1 if crowd==1 else crowd+1)
+	var n=pack_size(t,crowd,int(f.get_meta("count")))
 	for i in mini(n,4)-1:kinds.append(f.id if randf()<.6 or pool.is_empty() else pool.pick_random())
 	var spec={"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":DB.arena(S.map),"from":f,"near":near_}
 	if kinds.max()>57:spec.tier=9.6+randf()*.6            # what is sewn together does not belong to the region it is found in
@@ -1349,7 +1446,7 @@ func boss_calmed(b:int):
 	store()
 	world.open(S.map,"",Vector2(S.at[0],S.at[1]))
 	sound("victory")
-	say(DB.STORY["post%d"%b].duplicate()+(preload("res://src/realm/tales_book.gd").FAREWELL.filter(func(q):return int(q[0]) in joined()) if b==8 else []),func():show_found("חותם כוכב %d מתוך 9"%int(S.seals),rows,func():
+	say(DB.STORY["post%d"%b].duplicate()+(preload("res://src/realm/tales_book.gd").FAREWELL.filter(func(q):return People.met(self,int(q[0]))) if b==8 else []),func():show_found("חותם כוכב %d מתוך 9"%int(S.seals),rows,func():
 		if b==8:travel("bedroom","")))
 func note_foe(k:int):
 	S.kind[str(k)]=int(S.kind.get(str(k),0))+1

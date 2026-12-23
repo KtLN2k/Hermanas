@@ -3,7 +3,7 @@ extends SceneTree
 const DB=preload("res://src/realm/db.gd")
 var g
 var out=""
-var team=[0,1,2,3]
+var team=[0,1,2]
 func _initialize():run()
 func wait(s:float):await create_timer(s).timeout
 func snap(n:String):
@@ -13,13 +13,13 @@ func snap(n:String):
 func rich():
 	g.S=g.fresh()
 	g.S.flags["intro"]=1
-	g.S.joined=[0,1,2,3,4,5,6]
+	g.S.joined=[0,1,2]
 	g.S.team=team.duplicate()
 	g.S.lead=team[0]
 	for r in DB.REGION:g.S.flags["met:"+r]=1
 	g.S.seals=4
 	g.S.coins=2460
-	for i in 7:
+	for i in 3:
 		var h=g.S.party[i]
 		h.lv=11
 		h.pts=3

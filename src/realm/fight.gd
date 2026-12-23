@@ -2,6 +2,7 @@ extends Node2D
 ## A fight, seen from the side. Sisters on the right, creatures on the left, everything moves with weight and comes back to its place.
 const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
+const People=preload("res://src/realm/people.gd")
 const Together=preload("res://src/realm/together.gd")
 const DB=preload("res://src/realm/db.gd")
 const L=preload("res://src/realm/lang.gd")
@@ -13,10 +14,12 @@ const GOLD=Color("#f3cf7e")
 const PALE=Color("#f7efd9")
 const SOFT=Color("#b9c3e2")
 const W=6
-## Where one, two, three or four of them stand.
-const HOME=[[],[Vector2(1060,570)],[Vector2(1128,480),Vector2(1010,620)],[Vector2(1128,458),Vector2(985,548),Vector2(1136,648)],[Vector2(990,438),Vector2(1240,474),Vector2(862,560),Vector2(1056,668)]]
+## Where one, two or three of them stand, and one to four creatures. Nobody hides anybody.
+const HOME=[[],[Vector2(1060,570)],[Vector2(1140,486),Vector2(990,612)],[Vector2(1118,452),Vector2(946,556),Vector2(1196,636)]]
 const PLAIN=["light","rose","light","wind","fire","ice","rose"]+DB.More.PLAIN   # the element of a simple blow
-const DEN=[[],[Vector2(440,560)],[Vector2(560,478),Vector2(380,622)],[Vector2(606,446),Vector2(330,510),Vector2(512,636)],[Vector2(630,440),Vector2(356,446),Vector2(556,634),Vector2(270,640)]]
+const DEN=[[],[Vector2(430,560)],[Vector2(560,474),Vector2(352,618)],[Vector2(640,448),Vector2(250,500),Vector2(462,640)],[Vector2(655,440),Vector2(400,436),Vector2(560,642),Vector2(214,606)]]
+## A larger pack is made of smaller troubles: [life, strength] of each, by how many came.
+const PACK=[1.0,1.0,1.0,.80,.66]
 const CMD=[["hit","תקיפה"],["skill","כוחות"],["item","תיק"],["guard","הגנה"],["bond","ביחד"],["flee","נסיגה"]]
 var call_card=false
 signal chosen(act)
@@ -49,6 +52,8 @@ var over=""
 var prize={}
 var last_hero=-1
 var last_perfect=false
+var fury=null                # [who, whom]: a critical blow has just landed, and there is time for one more
+var streak=0
 var sim=false
 var turn_count=0
 var difficulty=1
@@ -133,6 +138,7 @@ func begin(s:Dictionary,pic:Texture2D):
 	var scale_foe=DB.pressure(spec.tier,boss,difficulty)
 	var crowd=DB.CROWD[crew.size()]
 	scale_foe*=Vector2(crowd[0],crowd[1])
+	if not boss and not spec.has("elite"):scale_foe*=Vector2(PACK[spec.foes.size()],lerpf(1.0,PACK[spec.foes.size()],.75))
 	for i in spec.foes.size():
 		var id=spec.foes[i]
 		var row=DB.BOSS[id] if boss else DB.FOE[id]
@@ -161,8 +167,11 @@ func begin(s:Dictionary,pic:Texture2D):
 			"shield":for x in units:if x.side==0:x.shield=maxf(x.shield,x.max*.16)
 			"regen":for x in units:if x.side==0:x.st["regen"]=4
 			"slow":for x in units:if x.side==1:x.st["slow"]=2 if x.boss else 3
+	if People.met(g,3):for u in units:if u.side==0:u.shield=maxf(u.shield,u.max*.07)
+	if People.met(g,11):for u in units:if u.side==1:u.known=true
 	for u in units:
 		u.next=randf_range(.2,1.0)*100.0/u.spd
+		if u.side==1 and People.met(g,5):u.next*=1.35
 		if u.side==0 and spec.first==1:u.next*=.1
 		if u.side==1 and spec.first==-1:u.next*=.1
 	enter(me)
@@ -652,6 +661,8 @@ func plain(u,v,me):
 		dealt+=strike(u,v,.62,el,q,{"soft":true})
 		after_blow(u,v,dealt)
 		await wait(.24)
+		await again(u,me)
+		if me!=token:return
 		await chain(u,v,q,me)
 		await hop_back(u)
 	else:
@@ -667,6 +678,8 @@ func plain(u,v,me):
 		spark("s%d_0_2"%u.who,v,200)
 		after_blow(u,v,strike(u,v,1.12,el,q,stone(u)))
 		await wait(.22)
+		await again(u,me)
+		if me!=token:return
 		await chain(u,v,q,me)
 		rest(u)
 	last_hero=u.who
@@ -733,8 +746,10 @@ func power(u,n:int,v,me):
 	var grand=q[7].begins_with("grand")
 	shade(.62 if grand else .34)
 	if grand:look(d.position.lerp(Vector2(720,405),.45)+Vector2(-40,-60),1.17)
+	elif rk>=3:look(d.position.lerp(Vector2(720,405),.55)+Vector2(-30,-50),1.09)
 	d.act(["hold0","fade","aimup" if q[5]=="all" else "aim"][u.style],pace(),true)
 	FX.play(floor_,f+"0",d.position+Vector2(0,-96),{"size":330 if grand else 270,"fps":15*pace()})
+	if rk>=3:g.sound("sfx_perfect",-8)
 	g.sound("sfx_shadow" if q[8]=="shadow" else "sfx_magic",-3)
 	await wait(.85 if grand else .52)
 	if me!=token:return
@@ -778,6 +793,8 @@ func power(u,n:int,v,me):
 				if v.hp<=0:break
 			spark(f+"2",v,240)
 			await wait(.2)
+			await again(u,me)
+			if me!=token:return
 			await chain(u,v,r,me)
 			await hop_back(u)
 		"spin","grandash":
@@ -820,7 +837,10 @@ func power(u,n:int,v,me):
 					if x.hp>0:strike(u,x,pw,q[8],r,e)
 					await wait(.08)
 			await wait(.25)
-			if q[5]=="one":await chain(u,v,r,me)
+			if q[5]=="one":
+				await again(u,me)
+				if me!=token:return
+				await chain(u,v,r,me)
 		"beam":
 			r=await beat(mid(v),.42,true)
 			if me!=token:return
@@ -835,6 +855,8 @@ func power(u,n:int,v,me):
 			spark(f+"2",v,280)
 			d.act("zap" if u.style==0 else "loose",pace())
 			await wait(.4)
+			await again(u,me)
+			if me!=token:return
 			await chain(u,v,r,me)
 		"at":
 			r=await beat(mid(v),.4,true)
@@ -875,6 +897,7 @@ func power(u,n:int,v,me):
 	if e.has("haste_self"):u.st["haste"]=e.haste_self
 	last_hero=u.who
 	last_perfect=r==2
+	fury=null
 	shade(0)
 	look(Vector2(720,405),1.0)
 	await wait(.2)
@@ -1255,11 +1278,15 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 			number(near[0],"לא היום!",Color("#ffb3d4"),32)
 			g.sound("sfx_perfect")
 	v.hp=maxf(0,v.hp-d)
-	if d>=1:number(v,str(int(d)),Color("#ffe07a") if crit else Color("#ff9d9d") if v.side==0 else Color.WHITE,46 if crit else 36)
+	if d>=1:blow(v,int(d),"crit" if crit else "strong" if a.side==0 and (q==2 or el==v.weak) or d>v.max*.4 else "",a.side==0,el)
 	elif v.side==0:number(v,"נספג",Color("#8fd0ff"),26)
 	if crit:
-		FX.play(sky,"act_7",mid(v),{"size":260,"fps":28*pace()})
-		shake=maxf(shake,9)
+		FX.play(sky,"act_7",mid(v),{"size":340,"fps":28*pace()})
+		FX.play(sky,"act_5",mid(v),{"size":300,"fps":24*pace()})
+		shake=maxf(shake,15)
+		g.sound("sfx_burst",-6)
+		if a.side==0 and a.has("who") and v.hp>0 and not e.has("tied"):fury=[a,v]
+		if not sim:hold(.09)
 	if not sim:
 		if not g.conf.reduce and d>=1:
 			var hue=Color(DB.EL_TINT.get(el,"#ffc584" if v.side==0 else "#ffe3a6"))
@@ -1280,6 +1307,36 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 	if v.side==1 and v.get("captain",-1)==2 and v.hp>0 and v.hp<v.max*.5 and not v.st.has("might"):v.st["might"]=9
 	if v.hp<=0:fall(v)
 	return d
+## The whole page holds its breath for a moment.
+func hold(s:float):
+	if g.conf.reduce:return
+	Engine.time_scale=.12
+	await get_tree().create_timer(s,true,false,true).timeout
+	Engine.time_scale=1.0
+## After a critical blow there is a short moment in which one more press adds another blow, up to three in a row.
+func again(u,me):
+	streak=0
+	while fury!=null and me==token:
+		var v=fury[1]
+		var mine=is_same(fury[0],u)
+		fury=null
+		if not mine or v.hp<=0 or u.hp<=0 or streak>=3:break
+		streak+=1
+		shout("קריטי! עוד מכה" if streak==1 else "רצף קריטי ×%d"%streak,"")
+		look(mid(v).lerp(Vector2(720,405),.45),1.16,.14)
+		var r=await beat(mid(v),[.62,.50,.42][streak-1],true)
+		if me!=token:return
+		if r==0:break
+		u.node.act([["zap","slash","shoot"],["cast","slash2","loose"],["zap","spin","shoot"]][streak-1][u.style],pace()*1.5)
+		g.sound(["sfx_magic","sfx_slash","sfx_arrow"][u.style],-2)
+		spark("s%d_0_2"%u.who,v,230+streak*50)
+		strike(u,v,[.62,.80,1.10][streak-1],PLAIN[u.who],r,{"soft":true,"crit":[.5,.35,0.0][streak-1]})
+		g.deed("streak")
+		bond(.03)
+		await wait(.26)
+	fury=null
+	streak=0
+	look(Vector2(720,405),1.0,.2)
 func recoil(v,k:float):
 	var n=v.node
 	var push=clampf(14+k*60,14,46)*(1 if v.side==0 else -1)
@@ -1342,8 +1399,15 @@ func heal(v,n:float):
 func number(v,s:String,c:Color,size:int):
 	var k=0
 	for w in words:if w.u==v and w.t<.6:k+=1
-	words.append({"u":v,"p":mid(v)+Vector2([0,62,-62,34,-34][k%5],-v.tall*.16-k*6),"s":s,"c":c,"z":size,"t":0.0})
-func number_at(p:Vector2,s:String,c:Color,size:int):words.append({"u":null,"p":p,"s":s,"c":c,"z":size,"t":0.0})
+	words.append({"u":v,"p":mid(v)+Vector2([0,62,-62,34,-34][k%5],-v.tall*.16-k*6),"s":s,"c":c,"z":size,"t":0.0,"k":""})
+## What a blow is worth, by how good it was: "" plain, "strong" for a weak spot or a perfect moment, "crit".
+func blow(v,n:int,kind:String,ours:bool,el:String):
+	number(v,str(n),Color("#fff1d0") if ours else Color("#ff8f8f"),{"":38,"strong":48,"crit":66}[kind])
+	words[-1].k=kind if kind!="" else "blow"
+	words[-1]["el"]=el
+	words[-1]["life"]={"":1.15,"strong":1.3,"crit":1.6}[kind]
+	if kind=="crit":words[-1]["n"]=streak
+func number_at(p:Vector2,s:String,c:Color,size:int):words.append({"u":null,"p":p,"s":s,"c":c,"z":size,"t":0.0,"k":""})
 # ------------------------------------------------------------------ what a creature does
 func foe_turn(u,me):
 	u.turns+=1
@@ -1570,7 +1634,7 @@ func win(me):
 	over="won"
 	keep()
 	var boss=spec.has("boss")
-	var base=DB.rewards(spec.tier,int(g.S.seals),boss,spec.foes.size()+(2 if spec.has("elite") else 0)+(2 if spec.has("captain") else 0))
+	var base=DB.rewards(spec.tier,int(g.S.seals),boss,roundi(minf(spec.foes.size(),2)+maxf(0,spec.foes.size()-2)*.6)+(2 if spec.has("elite") else 0)+(2 if spec.has("captain") else 0))
 	var brave=1.25 if difficulty==3 else 1.0
 	var xp=int(base.xp*brave)
 	var gold=int(base.coins*brave*(1+g.sum("coins"))*randf_range(.9,1.15))
@@ -1740,7 +1804,7 @@ func _process(dt):
 	if over=="win":prize.t+=dt
 	for u in units:u.ghost=move_toward(u.ghost,u.hp/u.max,dt*.5)
 	for w in words:w.t+=dt*(1.0 if pace()<30 else 9.0)
-	words=words.filter(func(w):return w.t<1.15)
+	words=words.filter(func(w):return w.t<w.get("life",1.15))
 	stage.scale=Vector2.ONE*zoom
 	stage.position=Vector2(720,405)-eye*zoom+Vector2(sin(t*83),cos(t*67))*shake
 	var lim=((bg.texture.get_size()*bg.scale*zoom-g.screen.size)*.5).max(Vector2.ZERO)
@@ -1840,13 +1904,14 @@ func paint(u):
 		if int(g.S.fights)<4:u.strip(Rect2(p.x-150,p.y+74,300,38),Color("#fff3cf"))
 		if int(g.S.fights)<4:u.say("ללחוץ כשהטבעות נפגשות" if ring.good else "ללחוץ כדי לחסום",p+Vector2(0,92),22,PALE)
 	for w in words:
-		var k=w.t/1.15
-		var pop=1.0+.5*maxf(0,1-w.t*7)
+		var k=w.t/w.get("life",1.15)
 		var at=glass(w.p)+Vector2(0,-64*(1-pow(1-k,2.2)))
 		var a=minf(1,(1-k)*3)
-		var size=int(w.z*pop*.92)
-		if w.s.is_valid_int():u.sticker(at,size*.55+u.width(w.s,size)*.42,Color(1,.97,.87,a),w.t*.3)
-		else:u.sheet(Rect2(at-Vector2(u.width(w.s,size)*.5+13,size*.72),Vector2(u.width(w.s,size)+26,size*1.44)),Color(1,.98,.92,a),6,5)
+		if w.k!="":
+			u.tally(at,w.s,w.z,w.c,w.k,w.t,a,Color(DB.EL_TINT.get(w.el,"#ffc584")),int(w.get("n",0)))
+			continue
+		var size=int(w.z*(1.0+.5*maxf(0,1-w.t*7))*.92)
+		u.sheet(Rect2(at-Vector2(u.width(w.s,size)*.5+13,size*.72),Vector2(u.width(w.s,size)+26,size*1.44)),Color(1,.98,.92,a),6,5)
 		u.say(w.s,at,size,Color(w.c if w.c.s>.1 else Color("#e0486a"),a))
 	u.lens(true)
 	u.mirror()
@@ -1862,7 +1927,16 @@ func paint(u):
 			u.pair_card(Vector2(720,lerpf(-60,176,a)),Together.COMBO[call[2].substr(4)][2],call[0],150,true,lerpf(-.3,-.05,a),11)
 			call_card=true
 		elif call[2].begins_with("skill/"):       # the card she plays, laid on the table
-			u.power_card(Vector2(720,lerpf(-60,176,a)),call[2],call[0],132,true,lerpf(-.3,-.05,a),11)
+			var card=Vector2(720,lerpf(-60,176,a))
+			var id=call[2].trim_prefix("skill/").trim_suffix(".webp").split("_")
+			var peak=g.rank(int(id[0]),int(id[1]))>=3
+			if peak:u.halo(card,430,Color(DB.EL_TINT[DB.SKILL[int(id[0])][int(id[1])][8]]))
+			u.power_card(card,call[2],call[0],132,true,lerpf(-.3,-.05,a),11)
+			if peak:
+				u.strip(Rect2(card.x-84,card.y+86,168,36),Color("#f4b73f"))
+				u.night=true
+				u.say("כוח בשיאו",card+Vector2(0,104),19,Color.WHITE,0,0,false)
+				u.night=false
 			call_card=true
 		else:call_card=false
 		var w=u.width(call[0],32)+(170 if call[2]!="" else 120)

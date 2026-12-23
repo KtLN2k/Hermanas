@@ -15,7 +15,9 @@ const Chain=preload("res://src/realm/chain_book.gd")
 const DUDU=97                     # who tells a story, besides the heroes: Dudido, and Laila as long as he only stood aside
 const NILA=98
 const Tower=preload("res://src/realm/tower.gd")
+const Castle=preload("res://src/realm/castle.gd")
 const Together=preload("res://src/realm/together.gd")
+const People=preload("res://src/realm/people.gd")
 static var TALES:Dictionary=Book.TALES.merged(White.TALES).merged(Sewn.TALES).merged(Friends.TALES).merged(Chain.TALES)       # new stories go at the end: S.flags.follow is a place in this list
 
 ## Something small to pick up, floating in its own light.
@@ -121,7 +123,10 @@ static func ready(g,key:String)->bool:
 	if opening(g)>0 or state(g,key)>0 or int(g.S.seals)<int(t.need):return false
 	if t.has("after") and state(g,t.after)<2:return false
 	if t.has("ended") and not g.S.flags.has("end"):return false
-	return t.who<3 or t.who>=DUDU or t.has("join") or t.who in g.joined()
+	return t.who<3 or t.who>=DUDU or t.has("join") or People.met(g,int(t.who))
+## Whether somebody has left home and waits where a story of theirs begins or goes on.
+static func busy_with(g,who:int)->bool:
+	return TALES.keys().any(func(k):return int(TALES[k].who)==who and ready(g,k))
 static func got(g,key:String,i:int)->bool:return g.S.flags.has("tale:%s:%d"%[key,i])
 static func count(g,key:String)->int:
 	var n=0
@@ -129,10 +134,11 @@ static func count(g,key:String)->int:
 	return n
 static func den_open(g,den:String)->bool:
 	if den=="meadow":return opening(g)==0
+	if den=="castle":return Castle.step(g)>0
 	for key in TALES:if TALES[key].get("den","")==den:return state(g,key)>0
 	return false
-## The words of a story without those who have not joined. Whoever tells it speaks in any case.
-static func cast(g,rows:Array,teller_:=-1)->Array:return rows.filter(func(q):return not str(q[0]).is_valid_int() or int(q[0])<3 or int(q[0])==teller_ or int(q[0]) in g.joined())
+## The words of a story: the sisters, whoever tells it, and everyone who is not a person met on the way.
+static func cast(g,rows:Array,teller_:=-1)->Array:return rows.filter(func(q):return not str(q[0]).is_valid_int() or int(q[0])<3 or int(q[0])==teller_)
 ## A leader that waits in the open once the three things are found.
 static func waits(g,key:String)->bool:return TALES[key].has("boss") and not TALES[key].has("den") and state(g,key)==1 and count(g,key)==3
 ## The chapter of the second, the third or the fourth book that comes now, or "".
@@ -170,6 +176,7 @@ static func target(g)->Array:
 		if n==3:return ["village",null]
 		if n==4:for s in w.spots:if s.kind=="npc" and int(s.i)==6:return [g.S.map,s.p]
 		return []
+	if Castle.active(g):return Castle.target(g)
 	for key in TALES:                          # inside a hidden place its own story leads
 		if TALES[key].get("den","")==g.S.map and state(g,key)==1:return den_target(g)
 	var key=followed(g)
@@ -199,6 +206,9 @@ static func populate(w):
 		w.stage.add_child(w.dudu)
 	open_spot(w)
 	var g=w.g
+	if opening(g)==0:
+		People.populate(w,load("res://src/realm/tales.gd"))
+		Castle.populate(w,load("res://src/realm/tales.gd"))
 	if w.id=="village" and opening(g)==0:
 		var a=w.person("foe",40,w.nearest(Vector2(Tower.DOOR[0],Tower.DOOR[1])),.44)
 		a.set_meta("home",a.position)
@@ -229,8 +239,8 @@ static func teller(w,who:int,at:Vector2):
 	var a=Actor.new()
 	a.setup("npc",6,.44)
 	a.walk=null
-	a.tex=K.pic("res://art/dudu.webp") if who==DUDU else K.pic("npc/shade.webp") if who==NILA else K.pic("friend/%d_0.webp"%who)
-	if who>=DUDU:
+	a.tex=K.pic("res://art/dudu.webp") if who==DUDU else K.pic("npc/shade.webp") if who in [NILA,12] else K.pic("friend/%d_0.webp"%who)
+	if who>=DUDU or who==12:
 		a.scale_to=.30
 		a.gait="fly"
 	a.set_meta("roam",false)
@@ -252,6 +262,9 @@ static func refresh(w):
 
 # ------------------------------------------------------------------ playing it
 static func visit(g,s):
+	if str(s.role).begins_with("castle:"):
+		Castle.visit(g,s)
+		return
 	match s.role:
 		"bow":
 			g.world.lead().act("pick")
@@ -279,6 +292,9 @@ static func visit(g,s):
 				g.sound("sfx_perfect")
 				g.toast(hint(g,s.key),"loot/b20.webp"))
 		"tower_door":Tower.greet(g)
+		"friend":
+			s.who.act("talk")
+			People.talk(g,int(s.n))
 		"item":
 			var t=TALES[s.key]
 			var n=count(g,s.key)
@@ -299,7 +315,7 @@ static func told(g,key:String):
 	if followed(g)=="":follow(g,"")
 	g.S.bond=1.0
 	if t.has("dudu"):g.S.flags["dudu"]=mini(3,int(g.S.flags.get("dudu",0))+1)
-	if t.who<DUDU:
+	if t.who<3:
 		var h=g.S.party[t.who]
 		h.pts=int(h.pts)+2
 	else:for i in g.joined():g.S.party[i].pts=int(g.S.party[i].pts)+1
@@ -307,14 +323,17 @@ static func told(g,key:String):
 	g.store()
 	var d=t.get("gift",{}).duplicate()
 	d["b6"]=120+60*int(t.need)
-	g.gift(d,"דודידו למד משהו חדש!" if t.has("dudu") else "%s: שתי נקודות כוח"%DB.SIS[t.who] if t.who<DUDU else "נקודת כוח לכולם",[],func():
+	g.gift(d,"דודידו למד משהו חדש!" if t.has("dudu") else "%s: שתי נקודות כוח"%DB.SIS[t.who] if t.who<3 else "נקודת כוח לכולם",[],func():
 		if key=="white9":g.scr.open("drawing")
 		elif key=="thread8":g.scr.open("string")
 		elif key=="chain11":g.scr.open("chain")
-		elif t.has("join"):joins(g,int(t.join)))
+		elif t.has("join"):helped(g,int(t.join)))
 ## Fights that belong to a story end here instead of on the map.
 static func won(g,what:String):
 	match what:
+		"castle":
+			g.world.set_flag("den")
+			Castle.won(g)
 		"slime":g.say(Book.OPEN.slime_after.duplicate(),func():open_step(g,3))
 		"arbel":
 			g.say(Book.OPEN.arbel_after.duplicate(),func():
@@ -333,14 +352,10 @@ static func won(g,what:String):
 				if followed(g)=="":follow(g,"")
 				refresh(g.world)
 				if t.has("join"):
-					joins(g,int(t.join)))
-static func joins(g,who:int):
-	welcome(g,who)
-	refresh(g.world)
-	g.store()
-	g.show_found("%s %s לחבורה!"%[DB.SIS[who],"הצטרף" if DB.MALE[who] else "הצטרפה"],[["res://art/paper/face_%d.png"%who,DB.JOB[who],Color(DB.TINT[who]),1]],func():
-		if g.joined().size()>4:g.scr.open("sisters"))
-## A new companion arrives as strong as those who are already here, and has practiced on the way.
+					helped(g,int(t.join)))
+static func helped(g,who:int):
+	People.meet(g,who,func():refresh(g.world))
+## A sister who is found is as strong as those who are already here, and has practiced on the way.
 static func welcome(g,who:int):
 	if who in g.joined():return
 	var best=1
@@ -349,16 +364,13 @@ static func welcome(g,who:int):
 	var from=int(h.lv)
 	h.lv=maxi(from,best)
 	h.pts=int(h.pts)+maxi(0,int(h.lv)-from)
-	var t=mini(9,int(g.S.seals))
-	if who>2:
-		for slot in 6:h.eq[slot]=[DB.TIER[t],0]
 	for b in DB.BRANCH[who]:
 		for at in 3:if int(h.lv)>=DB.NEED_LV[at+1]:h.use[str(b[1][at])]=maxi(DB.REVEAL,int(h.use.get(str(b[1][at]),0)))
 	for i in g.joined():
 		var k=Together.key(i,who)
 		g.S.pals[k]=maxi(3,Together.points(g.S,i,who))
 	g.S.joined.append(who)
-	if g.S.team.size()<4:g.S.team.append(who)
+	g.S.team.append(who)
 	var s=g.stats(who)
 	h.hp=int(s.hp)
 	h.mp=int(s.mp)
@@ -373,6 +385,9 @@ static func sense(w):
 			w.tale_boss.set_meta("met",true)
 			face(g,w.tale_boss.get_meta("tale"))
 static func face(g,key:String):
+	if key=="castle":
+		Castle.face(g)
+		return
 	var t=TALES[key]
 	g.world.path=[]
 	if t.boss.has("keeper"):
@@ -392,6 +407,9 @@ static func talk(g,i:int)->bool:
 	if i!=6 or opening(g)!=4:return false
 	g.say(Book.OPEN.gate.duplicate(),func():open_step(g,5))
 	return true
-## Lines that friends add to a scene of the great journey.
+## Before the last gate, everybody who was helped on the way comes to help in return.
 static func voices(g,region:String,scene:String)->Array:
-	return Book.VOICES.get(region,{}).get(scene,[]).filter(func(q):return int(q[0]) in g.joined())
+	
+	if region!="temple":return []
+	var rows=Book.VOICES[region].get(scene,[]).filter(func(q):return People.met(g,int(q[0])))
+	return Book.GATHER+rows if scene=="open" and rows.size()>0 else rows

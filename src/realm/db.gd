@@ -4,7 +4,8 @@ const A="res://art/realm/"
 # Heroes 0-2 are the sisters. 3-6 are friends met on the way: each fights in the style of one of the sisters.
 const More=preload("res://src/realm/friends.gd")         # heroes 7-12 and what came with them
 const Chain=preload("res://src/realm/chain_book.gd")     # creatures 68-77 and keepers 14-18
-const HEROES=13
+const HEROES=3                                         # only the sisters walk and fight
+const PEOPLE=13                                        # everybody who has a face and a name, 0-12
 const STYLE=[0,1,2,1,0,0,0]+More.STYLE                 # 0 casts, 1 runs in, 2 shoots
 const MALE=[false,false,false,true,false,true,false]+More.MALE
 const FINISH=["light","shadow","nature","wind","fire","ice","rose"]+More.FINISH
@@ -63,7 +64,8 @@ static func look(h:Dictionary)->int:
 static func friend(i:int,h:Dictionary)->String:return "friend/%d_%d.webp"%[i,look(h)]
 static func tier_of(s:int)->int:return TIER.find(s)
 ## Hidden places: [difficulty, where the battle is painted, the map its entrance is on, where, what the entrance looks like]
-const DEN={"meadow":[0,"grove","village",[430,390],"gateopen"],"abbey":[1,"lair_garden","garden",[1850,1070],"cave"],"citadel":[2,"lair_desert","desert",[2590,870],"down"],"kiln":[4,"lair_ember","lanterns",[1750,1170],"cave"],"grotto":[5,"lair_peaks","peaks",[2630,770],"cave"]}
+const DEN={"meadow":[0,"grove","village",[430,390],"gateopen"],"abbey":[1,"lair_garden","garden",[1850,1070],"cave"],"citadel":[2,"lair_desert","desert",[2590,870],"down"],"kiln":[4,"lair_ember","lanterns",[1750,1170],"cave"],"grotto":[5,"lair_peaks","peaks",[2630,770],"cave"],
+"castle":[5,"lanterns","lanterns",[2830,1130],"gateopen"],"castlehall":[5,"temple","",[0,0],""],"castlesew":[5,"temple","",[0,0],""],"castlenursery":[5,"temple","",[0,0],""],"castletower":[5,"lair_lanterns","",[0,0],""]}
 static func place_tier(map:String)->int:return DEN[map][0] if DEN.has(map) else maxi(0,REGION.find(map.trim_prefix("lair_")))
 static func arena(map:String)->String:return DEN[map][1] if DEN.has(map) else map
 
@@ -219,7 +221,7 @@ const GOODS={
 "d20":["אבן אש","מכה רגילה באש, ולפעמים כוויה. כוח +8","gem",980,{"el":"fire","trick":"burn","atk":8}],"d21":["אבן כפור","מכה רגילה בכפור, ולפעמים איטיות. הגנה +8","gem",860,{"el":"ice","trick":"slow","def":8}],"d22":["אבן אור","מכה רגילה באור. פגיעה מדויקת +6%","gem",620,{"el":"light","crit":.06}],"d23":["אבן צל","מכה רגילה בצל, ולפעמים חולשה. כוח +6","gem",840,{"el":"shadow","trick":"weak","atk":6}],
 "d24":["אבן יער","מכה רגילה ביער, ולפעמים רעל. חיים +40","gem",580,{"el":"nature","trick":"poison","hp":40}],"d25":["אבן רוח","מכה רגילה ברוח. מהירות +4","gem",760,{"el":"wind","spd":4}],"d26":["אבן ורד","מכה רגילה בוורד, וחלק מהפגיעה חוזר כחיים.","gem",700,{"el":"rose","leech":.18}],
 "d30":["לב הכוכב","מכה רגילה של אביגיל מתפזרת לכל היצורים. 6 מאנה בכל תור.","gem",2400,{"who":0,"el":"light","splash":.5,"mpregen":6}],"d31":["לב הוורד","אחרי מכה רגילה, ארבל לפעמים משחקת מיד שוב. כוח +20","gem",2400,{"who":1,"el":"rose","again":.35,"atk":20}],"d32":["לב העלה","חץ רגיל של אביה עובר כל הגנה. פגיעה מדויקת +12%","gem",2400,{"who":2,"el":"nature","pierce":1,"crit":.12}],
-"d33":["לב השבועה","איתן פותח כל קרב במגן על כל החבורה. הגנה +20","gem",2400,{"who":3,"el":"wind","open":"shield","def":20}],"d34":["לב הגחלת","כל מכה רגילה של שלהבת מדליקה. כוח +24","gem",2400,{"who":4,"el":"fire","trick":"burn","sure":1,"atk":24}],"d35":["לב הכפור","כשהקרב מתחיל, כל היצורים כבר קרים ואיטיים. מאנה +60","gem",2400,{"who":5,"el":"ice","open":"slow","mp":60}],"d36":["לב השיר","הילה פותחת כל קרב בשיר שמרפא את כולם. ריפוי +20%","gem",2400,{"who":6,"el":"rose","open":"regen","healing":.2}],
+"d33":["לב השבועה","כל קרב נפתח במגן על שלוש האחיות. הגנה +20","gem",2400,{"el":"wind","open":"shield","def":20}],"d34":["לב הגחלת","כל מכה רגילה מדליקה. כוח +24","gem",2400,{"el":"fire","trick":"burn","sure":1,"atk":24}],"d35":["לב הכפור","כשהקרב מתחיל, כל היצורים כבר קרים ואיטיים. מאנה +60","gem",2400,{"el":"ice","open":"slow","mp":60}],"d36":["לב השיר","כל קרב נפתח בשיר שמרפא את כולן. ריפוי +20%","gem",2400,{"el":"rose","open":"regen","healing":.2}],
 "d74":["חוט הזהב","מכה רגילה באור, ולפעמים מיד עוד אחת. כוח +26","gem",2800,{"el":"light","again":.22,"atk":26}],
 "d40":["טבעת הקשת","כל הצבעים ביחד. כל התכונות +6%","ring",2000,{"allup":.06}],"d41":["מדליית דודידו","25% יותר מטבעות ו־10% יותר שלל. וגאווה.","neck",900,{"coins":.25,"luck":.1}],"d42":["עגילי גחלילית","3 מאנה בכל תור, פגיעה מדויקת +3%","ear",620,{"mpregen":3,"crit":.03}],"d43":["לילה מנייר","8% התחמקות, 2% חיים בכל תור","charm",900,{"dodge":.08,"hpregen":.02}],"d70":["סימנייה אדומה","קשורה רק מצד אחד. כל התכונות +4%, והקשר מתמלא הרבה יותר מהר.","charm",3000,{"allup":.04,"bond":.5}],"d71":["אצבעון זהב","הגנה +28, חסימה מצליחה סופגת יותר.","ring",2200,{"def":28,"block":.15}],"d72":["מספרי הרוח","כוח +24, פגיעה מדויקת +5%","neck",2300,{"atk":24,"crit":.05}],"d73":["עגילי כפתור","חיים +170, 3% חיים בכל תור","ear",2000,{"hp":170,"hpregen":.03}],"d44":["העיפרון של אביה","כל התכונות +5%, והקשר מתמלא מהר יותר.","charm",2600,{"allup":.05,"bond":.25}],
 "a13":["טבעת ורד","כוח +5","ring",140,{"atk":5}],"c0":["טבעת ספיר","מאנה +18","ring",150,{"mp":18}],"c1":["טבעת להבה","כוח +10","ring",420,{"atk":10}],"c2":["טבעת שריג","חיים +55","ring",300,{"hp":55}],"c3":["טבעת סהר","פגיעה מדויקת +7%","ring",520,{"crit":.07}],"c4":["טבעת כפור","הגנה +12","ring",560,{"def":12}],
@@ -316,15 +318,15 @@ const BOSS=[
 ["אביר החיפושיות","nature","ice",[1,6],["קרן האביר","מחץ שריון"],"weak"],["עוף החול","ice","light",[8,3],["צלילת אש","נשיפת להבה"],"burn"],["לווייתן האלמוגים","nature","ice",[5,0],["גל ענק","סילון ים"],"slow"],
 ["מלכת הקרח","rose","ice",[7,4],["גן נטיפים","נשיקת כפור"],"slow"],["סבא רימון","ice","nature",[10,2],["שורשים ערים","מטר רימונים"],"poison"],["אריה הזמן","shadow","light",[11,6],["עצירת הזמן","שאגת הנצח"],"stun"],
 # Printed on the wrong page and sewn there: the keepers of the third book, and she who sews.
-["הלווייתן הטלוא","nature","ice",[5,11],["סילון כפתורים","גל של בד"],"slow"],["עוף הטלאים","ice","light",[3,8],["נוצת סיכה","סופת טלאים"],"burn"],["מלכת התפרים","fire","ice",[7,9],["תפר כפול","קשר של כפור"],"slow"],["האריה עם המפתח התפור","shadow","light",[11,6],["מהר מדי","שאגה בלי סוף"],"stun"],["הכורכת","wind","rose",[1,9],["שמונה מחטים","לתפור הכול"],"weak"]]+Chain.BOSS
+["הלווייתן הטלוא","nature","ice",[5,11],["סילון כפתורים","גל של בד"],"slow"],["עוף הטלאים","ice","light",[3,8],["נוצת סיכה","סופת טלאים"],"burn"],["מלכת התפרים","fire","ice",[7,9],["תפר כפול","קשר של כפור"],"slow"],["האריה עם המפתח התפור","shadow","light",[11,6],["מהר מדי","שאגה בלי סוף"],"stun"],["הכורכת","wind","rose",[1,9],["שמונה מחטים","לתפור הכול"],"weak"]]+Chain.BOSS+[["הסערה שנשארה","nature","wind",[0,6],["ברק מתוך התקרה","מאה שנים של רעם"],"stun"]]
 ## What makes each keeper different. Nobody has a trait on the Story level. [name, what to do about it]
 static var TRAIT:Dictionary=HABIT.merged(Chain.TRAIT)
 const HABIT={"roots":["שורשים שותים","מתרפא בכל תור שבו לא נפגע מהחולשה שלו."],"brood":["קריאה לעזרה","באמצע הקרב מגיעים עוזרים. עד שהם נרגעים, רוב הפגיעות נבלמות."],"echo":["הד","אותו יסוד פעמיים ברצף פוגע הרבה פחות. כדאי לגוון."],
 "tide":["גאות ושפל","בגאות קשה לפגוע בו, ובשפל הוא חשוף. שמרו את הכוח הגדול לשפל."],"lock":["שכחה","מדי פעם ננעל לכל אחד הכוח האחרון שבו השתמש."],"shell":["שריון קרח","פעמיים בקרב עולה שריון של קרח. החולשה שוברת אותו פי שניים מהר."],"rebirth":["תחייה","קם מהאפר פעם אחת. שמרו כוחות לסיבוב השני."],
 "counter":["פגיעה נגדית","תקיפה בלי תזמון חוזרת אל מי שתקף."],"double":["זמן כפול","בכל תור שלישי הוא פועל פעמיים. כדאי להיות עם מגן."],"shift":["חולשה מתחלפת","החולשה משתנה כל שני תורות. עיניים על הסימן."],"thread":["חוט קושר","שניים נקשרים, ומי שנפגע מכאיב גם לשני. הגנה או פגיעה מושלמת חותכות את החוט."]}
-const BOSS_TRAIT=[["echo"],["lock"],["brood"],["counter"],["rebirth"],["tide"],["shell"],["roots"],["double"],["shift"],["rebirth","brood"],["thread","shell"],["double","lock"],["shift","thread","lock","brood"]]+Chain.BOSS_TRAIT
+const BOSS_TRAIT=[["echo"],["lock"],["brood"],["counter"],["rebirth"],["tide"],["shell"],["roots"],["double"],["shift"],["rebirth","brood"],["thread","shell"],["double","lock"],["shift","thread","lock","brood"]]+Chain.BOSS_TRAIT+[["tide","double"]]
 static var BULK:Dictionary=HEAVY.merged(Chain.BULK)
-const HEAVY={10:.74,11:.95,12:.78,13:1.45}
+const HEAVY={10:.74,11:.95,12:.78,13:1.45,19:.92}
 static var BROOD:Dictionary=HELP.merged(Chain.BROOD)
 const HELP={2:[11,11],10:[58,60],13:[64,65]}
 ## Now and then a pack has a captain with a golden ribbon: stronger, with a habit of its own, and worth it.
@@ -432,6 +434,7 @@ static func portrait(s:String)->String:
 	if s.is_valid_int():return "" if int(s)<3 else A+"friend/%s_0.webp"%s
 	if s=="lily":return "res://art/star.webp"
 	if s=="dudido":return "res://art/dudu.webp"
+	if s=="storm":return A+"boss/19.webp"
 	return A+s+".webp"
 static func speaker(s:String)->String:
 	if s.is_valid_int():return SIS[int(s)]
@@ -439,11 +442,13 @@ static func speaker(s:String)->String:
 	if s=="shade":return "הצל הקטן"
 	if s=="nila":return "לילה"
 	if s=="dudido":return "דודידו"
+	if s=="storm":return BOSS[19][0]
 	var p=s.split("/")
 	if p[0]=="npc":return NPC[int(p[1])][0]
 	return BOSS[int(p[1])][0] if p[0]=="boss" else FOE[int(p[1])][0]
 # [name, service, small talk…]
-const NPC=[["ספרן הכוכבים","words","כל אות שתמצאו היא אבן אחת בשמיים. כשיש מספיק אותיות, הן נעשות מילה, ומילה נותנת כוח."],["אופת החלות","food","חלה טובה מתחילה בסבלנות."],["נפח הגבישים","smith","להב טוב לא מנצח לבד. היד שמחזיקה אותו מנצחת."],["שומרת הפונדק","inn","המיטות מוצעות, האח דולקת."],["שליח החורש","","רצתי כל הדרך מהחורש! בלוח המודעות יש עבודה לאמיצות."],["צורפת אבני החן","jewel","תעמדו קרוב ללפיד ותראו איך זה נוצץ."],["מגן השער","","השער הצפוני נפתח רק למי שמחזיקה ארבע חותמות כוכב."],["מרפאת הכפר","hall","נשימה עמוקה. כאן אף אחת לא לבד."],["דייג הנחל","fish","מתחת למים יש מערה, והיא שרה בלילה."],["סוחר השטיחים","market","שטיח, מפתח, מפה? אצלי הכול."],["כורה המכרות","mine","מתחת להר מישהו דופק על האבן. לא אני!"],["נגנית העוד","","כשאתן הולכות יחד, אפילו הצעדים שלכן נשמעים כמו שיר."],["רוקחת השיקויים","potion","אל תטעמו את הסגול."],["נסיך הבזים","","החול זוכר כל צעד. גם את שלכן."],["כוהנת הקרח","","המלכה לא תמיד הייתה קרה."],["מפקדת המשמר","","ליד כל פנס בטוח. בין הפנסים, להישאר ביחד."],["עלמה השכנה","","ג׳ינג׳י שלי תמיד חוזר בסוף. כמעט תמיד."]]
+const NPC=[["ספרן הכוכבים","words","כל אות שתמצאו היא אבן אחת בשמיים. כשיש מספיק אותיות, הן נעשות מילה, ומילה נותנת כוח."],["אופת החלות","food","חלה טובה מתחילה בסבלנות."],["נפח הגבישים","smith","להב טוב לא מנצח לבד. היד שמחזיקה אותו מנצחת."],["שומרת הפונדק","inn","המיטות מוצעות, האח דולקת."],["שליח החורש","","רצתי כל הדרך מהחורש! בלוח המודעות יש עבודה לאמיצות."],["צורפת אבני החן","jewel","תעמדו קרוב ללפיד ותראו איך זה נוצץ."],["מגן השער","","השער הצפוני נפתח רק למי שמחזיקה ארבע חותמות כוכב."],["מרפאת הכפר","hall","נשימה עמוקה. כאן אף אחת לא לבד."],["דייג הנחל","fish","מתחת למים יש מערה, והיא שרה בלילה."],["סוחר השטיחים","market","שטיח, מפתח, מפה? אצלי הכול."],["כורה המכרות","mine","מתחת להר מישהו דופק על האבן. לא אני!"],["נגנית העוד","","כשאתן הולכות יחד, אפילו הצעדים שלכן נשמעים כמו שיר."],["רוקחת השיקויים","potion","אל תטעמו את הסגול."],["נסיך הבזים","","החול זוכר כל צעד. גם את שלכן."],["כוהנת הקרח","","המלכה לא תמיד הייתה קרה."],["מפקדת המשמר","","ליד כל פנס בטוח. בין הפנסים, להישאר ביחד."],["עלמה השכנה","","ג׳ינג׳י שלי תמיד חוזר בסוף. כמעט תמיד."],
+["המלכה תפארת","",""],["תקתוק, שומר הזמן","",""],["צלצול","",""],["כרית הארמון","",""],["קפיץ","",""],["טיפי","",""]]
 # ------------------------------------------------------------------ story
 const STORY={
 "start":[["2","תראו בחלון. הכוכב מהמחברת שלי זז!"],["0","שלושה הבהובים. בדיוק כמו הנקישות ששמענו."],["1","רגע, הוא מנסה להגיד לנו משהו."],["lily","אני לילי, האור של הכוכב שלכן. בממלכת החלומות נגנבו תשע חותמות, ובלעדיהן אני נכבית."],["dudido","אוי ואבוי! טוב, אני בא. מישהו צריך להשגיח עליכן!"],["0","שלוש אחיות, כוכב אחד. קדימה."]],

@@ -7,6 +7,7 @@ const Tales=preload("res://src/realm/tales.gd")
 const Craft=preload("res://src/realm/craft.gd")
 const Tower=preload("res://src/realm/tower.gd")
 const White=preload("res://src/realm/white_book.gd")
+const People=preload("res://src/realm/people.gd")
 const Together=preload("res://src/realm/together.gd")
 const DB=preload("res://src/realm/db.gd")
 const L=preload("res://src/realm/lang.gd")
@@ -411,6 +412,7 @@ func way(u):
 	u.draw_polyline(PackedVector2Array([o+side*15*k-f*3*k,o+f*25*k]),Color(1,.97,.8,al*.8),2.0,true)
 func objective()->String:
 	if Tales.opening(g)>0:return Tales.open_goal(g)
+	if Tales.Castle.active(g):return Tales.Castle.goal(g)
 	var key=Tales.followed(g)
 	for k in Tales.running(g):if Tales.TALES[k].get("den","")==g.S.map:key=k
 	if key!="":return Tales.hint(g,key) if Tales.state(g,key)==1 else "%s: מישהו מחכה ב%s"%[Tales.TALES[key].name,DB.REGION_NAME[Tales.TALES[key].region]]
@@ -457,13 +459,14 @@ func speech(u):
 	for i in 10:u.draw_rect(Rect2(g.screen.position.x,g.screen.end.y-(i+1)*38,g.screen.size.x,38),Color(.02,.02,.1,.5*(1-i/10.0)))
 	var r=Rect2(110,584,1220,196)
 	var known_=sp.is_valid_int()
-	var sis=known_ and int(sp) in g.joined()
+	var sis=known_ and int(sp)<3
 	var mid=1150.0 if sis else 290.0
 	if known_:
 		if sis:
 			var others=g.team().filter(func(k):return k!=int(sp)).slice(0,2)
 			for k in others.size():bust(u,others[k],Vector2(1010 if k==0 else 1290,640),.82,7 if k==0 else 0,Color(.42,.45,.62))
-		bust(u,int(sp),Vector2(mid,652-8*(1-e)),1.12,0)
+		if sis:bust(u,int(sp),Vector2(mid,652-8*(1-e)),1.12,0)
+		else:guest(u,int(sp),Vector2(mid,652+sin(u.t*1.6)*1.5-8*(1-e)),430)
 	else:
 		var tex=K.pic(DB.portrait(sp))
 		if tex:
@@ -492,10 +495,14 @@ func speech(u):
 	u.zone("talk",g.screen,func():g.next_line(),"")
 ## Use the exact equipment and pose renderer from the world, even with mixed sets.
 ## Someone of the company as they stand in a conversation: the sisters from the waist up.
+## Somebody met on the way, as a cut-out standing at `foot`.
+func guest(u,i:int,foot:Vector2,tall:float,tint:=Color.WHITE):
+	var path="npc/shade.webp" if i==12 else "friend/%d_0.webp"%i
+	if i==12:tall*=.62
+	var r=Rect2(foot-Vector2(tall*.5,tall*.985),Vector2(tall,tall))
+	u.pic(path,Rect2(r.position+Vector2(3,6),r.size),Color(.2,.09,.2,.28*tint.a))
+	u.pic(path,r,tint)
 func bust(u,i:int,foot:Vector2,s:float,dir:=0,tint:=Color.WHITE):
-	if i>2:
-		hd(u,i,foot,s,dir,tint)
-		return
 	var line=g.talk[g.talk_at]
 	var busy=line[0]==str(i) and g.talk_t*42<line[1].length()
 	var joy=busy and "!" in line[1]
@@ -859,81 +866,59 @@ func tower(u):
 		at+=1
 	u.button("climb",Rect2(r.get_center().x-140,r.end.y-74,280,60),"לעלות לקומה",func():Tower.climb(g,n),{"size":25,"sel":true})
 # ------------------------------------------------------------------ equipment
-## The company: everyone who has joined, and the four at most who walk and fight together.
-var changing=-1            # somebody outside the team, waiting for a place in it
+## The three sisters, each on a sheet of her own. Whoever is not found yet leaves an empty place.
 func sisters(u):
-	u.window(Rect2(60,60,1320,700),"החבורה שלנו")
-	var crew=g.team()
+	u.window(Rect2(60,60,1320,700),"שלוש אחיות")
 	var all=g.joined()
-	if not who in all:who=crew[0]
-	if changing>=0 and (changing in crew or not changing in all):changing=-1
-	u.say("במי %s מתחלפ%s?"%[DB.SIS[changing],DB.word(changing,"ת","")] if changing>=0 else "עד ארבעה יוצאים יחד לדרך ולקרב. השאר נחים, וגם הם לומדים מהמסע.",Vector2(700,112),20,GOLD if changing>=0 else SOFT,0,820)
-	for k in 4:                                # four sheets pinned to the page, and each of them steps out of one
-		var x=1182.0-k*308
-		var id="place%d"%k
-		var r=Rect2(x-138,158,276,352)
-		var turn=[-.014,.011,-.009,.015][k]
-		if k>=crew.size():
+	if not who in all:who=int(g.S.lead)
+	for k in 3:
+		var x=1130.0-k*410
+		var i=k
+		var r=Rect2(x-168,112,336,398)
+		var turn=[-.012,.009,-.007][k]
+		if not i in all:
 			u.sheet(r,Color("#f3e6c8"),4,3,turn)
-			for q in 40:u.draw_circle(Vector2(x,320)+Vector2.from_angle(TAU*q/40)*Vector2(84,112),2.6,Color("#d3b78c"))
-			u.say("מקום פנוי",Vector2(x,320),21,SOFT)
+			for q in 46:u.draw_circle(Vector2(x,300)+Vector2.from_angle(TAU*q/46)*Vector2(98,128),2.6,Color("#d3b78c"))
+			u.say("איפה %s?"%DB.SIS[i],Vector2(x,300),24,SOFT)
 			continue
-		var i=crew[k]
-		var warm=u.warmth(id,who==i or changing>=0 and u.hot(id))
+		var h=g.S.party[i]
 		var c=Color(DB.TINT[i])
-		var foot=Vector2(x,484-warm*7)
-		u.zone(id,Rect2(x-146,146,292,424),func():
-			if changing>=0:
-				var next=g.team()
-				next[next.find(i)]=changing
-				who=changing
-				changing=-1
-				g.set_team(next)
-				g.store()
-			else:who=i)
+		var warm=u.warmth("place%d"%k,who==i)
+		u.zone("place%d"%k,Rect2(x-176,100,352,520),func():who=i)
 		if who==i:u.sheet(r.grow(8),GOLD,6,9,turn)
 		u.sheet(r,Color(u.PAPER[i]).lerp(Color.WHITE,.25),4,7,turn)
 		u.turned(r.get_center(),turn)
 		for q in 2:                            # two torn hills behind the feet
 			var hill=PackedVector2Array()
-			for m in 13:hill.append(Vector2(-138+m*23,96+q*32+sin(m*.62+k*1.7+q*2.4)*11))
+			for m in 13:hill.append(Vector2(-168+m*28,110+q*36+sin(m*.62+k*1.7+q*2.4)*12))
 			u.draw_polyline(hill,Color("#fffaf0"),6,true)
-			hill.append_array([Vector2(138,176),Vector2(-138,176)])
+			hill.append_array([Vector2(168,199),Vector2(-168,199)])
 			u.draw_colored_polygon(hill,Color(u.PAPER[i]).lerp(c,.24+q*.2))
 		u.rest()
-		u.tape(Vector2(x,158),92,-.05+k*.03,Color(u.WASHI[i]))
-		u.model(i,foot,1.9 if i<3 else 2.0,0,Color.WHITE)
-		var nw=maxf(150,u.width(DB.SIS[i],25)+(86 if i==int(g.S.lead) else 54))
-		u.strip(Rect2(x-nw*.5,496,nw,46),Color(u.PINK) if who==i else Color(u.NOTE))
+		u.tape(Vector2(x,112),110,-.05+k*.04,Color(u.WASHI[i]))
+		u.model(i,Vector2(x,482-warm*8),2.25,0,Color.WHITE)
+		var lead=i==int(g.S.lead)
+		var nw=maxf(180,u.width(DB.SIS[i],28)+(100 if lead else 64))
+		u.strip(Rect2(x-nw*.5,494,nw,52),Color(u.PINK) if who==i else Color(u.NOTE))
 		u.night=who==i
-		u.say(DB.SIS[i],Vector2(x+(14 if i==int(g.S.lead) else 0),519),25,Color.WHITE if who==i else GOLD,0,0,false)
+		u.say(DB.SIS[i],Vector2(x+(15 if lead else 0),520),28,Color.WHITE if who==i else GOLD,0,0,false)
 		u.night=false
-		if i==int(g.S.lead):u.star(Vector2(x-nw*.5+26,518),11,Color("#ffd65c"))
-		u.say("%s  ·  דרגה %d"%[DB.JOB[i],int(g.S.party[i].lv)],Vector2(x,560),18,c,0,290)
+		if lead:u.star(Vector2(x-nw*.5+28,519),12,Color("#ffd65c"))
+		u.say("%s  ·  דרגה %d"%[DB.JOB[i],int(h.lv)],Vector2(x,566),19,c,0,330)
+		var st=g.stats(i)
+		u.bar(Rect2(x-130,586,260,14),float(h.hp)/st.hp,Color("#ee6f86"),"%d / %d"%[int(h.hp),int(st.hp)])
+		u.bar(Rect2(x-130,606,260,14),float(h.mp)/st.mp,Color("#5fa8e6"),"%d / %d"%[int(h.mp),int(st.mp)])
+		if int(h.pts)>0:u.badge(Vector2(x+140,480),str(int(h.pts)),20,Color("#ee5f7f"))
 	var n=all.size()
-	for k in n:
-		var i=all[k]
-		var p=Vector2(720+((n-1)*.5-k)*94,622)
-		u.face(i,p,33,i==who,not i in crew)
-		u.zone("mate%d"%i,u.square(p,86),func():
-			who=i
-			changing=-1)
-	var inside=who in crew
-	if all.size()>1:u.button("pals",Rect2(82,86,200,50),"חברויות",func():inspect("pals"),{"size":21,"icon":"loot/e2.webp"})
-	u.button("inspect",Rect2(1010,684,230,60),"ציוד",func():inspect("hero"),{"size":23})
-	u.button("powers",Rect2(200,684,230,60),"עץ הכוחות",func():inspect("tree"),{"size":23})
-	if inside:
-		u.button("lead",Rect2(716,680,282,66),"להוביל עם "+DB.SIS[who],func():
-			close()
-			g.swap(who),{"size":23,"sel":true,"on":who!=int(g.S.lead)})
-		u.button("rest",Rect2(442,684,262,60),"לנוח מהקרבות",func():
-			g.set_team(crew.filter(func(i):return i!=who))
-			g.store(),{"size":21,"on":crew.size()>1})
-	else:u.button("join",Rect2(520,680,400,66),"לצרף את %s לקרב"%DB.SIS[who],func():
-		if crew.size()<4:
-			g.set_team(crew+[who])
-			g.store()
-		else:changing=who,{"size":24,"sel":true})
+	u.button("inspect",Rect2(1090,656,230,62),"ציוד",func():inspect("hero"),{"size":23})
+	u.button("powers",Rect2(846,656,230,62),"עץ הכוחות",func():inspect("tree"),{"size":23})
+	u.button("lead",Rect2(538,652,294,68),"להוביל עם "+DB.SIS[who],func():
+		close()
+		g.swap(who),{"size":23,"sel":true,"on":n>1 and who!=int(g.S.lead)})
+	u.button("pals",Rect2(294,656,230,62),"כוחות ביחד",func():inspect("pals"),{"size":22,"on":n>1})
+	u.button("met",Rect2(84,656,196,62),"מי שפגשנו",func():
+		inspect("pals")
+		tab=1,{"size":21})
 func inspect(screen:String):
 	var chosen=who
 	open(screen)
@@ -1165,7 +1150,6 @@ func hidden(u,r:Rect2):
 	u.bar(Rect2(c-130,y+158,260,18),did/float(DB.REVEAL),Color("#6fb8ff"),"%d / %d"%[did,DB.REVEAL])
 	u.lines("גם מי שנח לומד קצת מכל ניצחון.",Vector2(c,y+206),17,400,SOFT,0)
 # ------------------------------------------------------------------ friendship
-var other=-1
 func hearts(u,at:Vector2,n:int,size:=9.0,gap:=23.0,of:=5):
 	for i in of:
 		var c=at-Vector2(i*gap,0)
@@ -1173,60 +1157,73 @@ func hearts(u,at:Vector2,n:int,size:=9.0,gap:=23.0,of:=5):
 		for s in [-1,1]:u.draw_circle(c+Vector2(s*size*.48,-size*.2),size*.56,col)
 		u.draw_colored_polygon(PackedVector2Array([c+Vector2(-size*1.0,0),c+Vector2(size*1.0,0),c+Vector2(0,size*1.05)]),col)
 func pals(u):
-	u.window(Rect2(60,60,1320,700),"החברויות של "+DB.SIS[who])
-	faces(u)
-	var all=g.joined().filter(func(i):return i!=who)
-	if all.is_empty():
-		u.say("עוד אין כאן אף אחד. זה ישתנה.",Vector2(720,400),24,SOFT)
+	u.window(Rect2(60,60,1320,700),"כוחות ביחד" if tab==0 else "מי שפגשנו בדרך")
+	tabs(u,["האחיות","מי שפגשנו"],1340,96,190)
+	if tab==1:
+		people(u)
 		return
-	if not other in all:
-		other=all[0]
-		var worth=func(i):return Together.points(g.S,who,i)+(200 if Together.COMBO.values().any(func(q):return q[2].has(who) and q[2].has(i)) else 0)
-		for i in all:if worth.call(i)>worth.call(other):other=i
-	u.say("נלחמים יחד, מדברים ליד המדורה ואוכלים פיקניק. ככה נולדים כוחות משותפים.",Vector2(740,112),19,SOFT,0,1160)
-	var wide=304.0 if all.size()>6 else 420.0
-	for k in all.size():
-		var i=all[k]
-		var r=Rect2(1340-(k/6+1)*(wide+8),144+(k%6)*98,wide,90)
-		var on=i==other
-		u.card(r,Color("#141d4e") if on else Color(.05,.07,.2,.6),GOLD if on else Color("#5c5a78"),2 if on else 1,14)
-		u.face(i,Vector2(r.end.x-48,r.get_center().y),29,on)
-		u.say(DB.SIS[i],Vector2(r.end.x-94,r.position.y+28),21,GOLD if on else PALE,1,wide-120)
-		hearts(u,Vector2(r.end.x-104,r.position.y+60),Together.hearts(g.S,who,i))
-		u.zone("pal%d"%i,r,func():other=i)
-	var left=1340-(all.size()-1)/6*(wide+8)-wide-26
-	var box=Rect2(96,144,left-96,588)
-	u.card(box,Color(.04,.06,.2,.88),Color("#6d6488"),1,16)
-	var n=Together.hearts(g.S,who,other)
-	var c=box.get_center().x
-	u.face(who,Vector2(c+44,box.position.y+48),34)
-	u.face(other,Vector2(c-44,box.position.y+52),34)
-	u.say(Together.LEVEL_NAME[n],Vector2(c,box.position.y+108),24,GOLD)
-	if n<5:
-		var from=Together.LEVEL[n]
-		var to=Together.LEVEL[n+1]
-		u.bar(Rect2(c-150,box.position.y+128,300,12),(Together.points(g.S,who,other)-from)/float(to-from),Color("#ff7fb8"))
-		u.say("בלב הבא: %s"%Together.LEVEL_GIFT[n+1],Vector2(c,box.position.y+158),17,SOFT,0,box.size.x-40)
-	else:u.say(Together.LEVEL_GIFT[5],Vector2(c,box.position.y+146),17,GOOD,0,box.size.x-40)
-	var list=Together.COMBO.keys().filter(func(id):return Together.COMBO[id][2].has(who) and Together.COMBO[id][2].has(other))
-	if list.is_empty():u.lines("לשניהם אין עדיין כוח משותף, אבל חבר קרוב מוסיף מכה משלו ושומר עליכם בקרב.",Vector2(c,box.position.y+240),20,box.size.x-80,SOFT,0)
-	for k in mini(4,list.size()):
-		var id=list[k]
-		var q=Together.COMBO[id]
-		var ok=Together.open(g.S,id)
-		var r=Rect2(box.position.x+14,box.position.y+184+k*100,box.size.x-28,94)
-		u.card(r,Color("#141d4e") if ok else Color(.05,.07,.2,.5),Color("#f08fb4") if ok else Color("#5c5a78"),1,12)
-		u.pair_card(Vector2(r.end.x-54,r.get_center().y),q[2],"",84,ok,.02,4)
-		u.say(q[0] if ok else "?",Vector2(r.end.x-108,r.position.y+24),21,GOLD if ok else SOFT,1,r.size.x-230)
-		if ok:
-			u.lines(q[1],Vector2(r.end.x-108,r.position.y+52),16,r.size.x-130,PALE,1,1.25,2)
-			for s in 3:u.star(Vector2(r.position.x+66-s*21,r.position.y+24),8,Color("#ffd65c") if s<Together.rank(g.S,id) else Color("#dccfbf"))
-		else:
-			var absent=q[2].filter(func(i):return not i in g.joined())
-			if absent.size()>0:u.say("מחכה למישהו שעוד לא הצטרף",Vector2(r.end.x-108,r.position.y+58),17,SOFT,1,r.size.x-130)
-			else:
-				u.say("צריך:" if q[2].size()<3 else "כל השלושה צריכים:",Vector2(r.end.x-108,r.position.y+58),17,SOFT,1)
-				hearts(u,Vector2(r.end.x-(176 if q[2].size()<3 else 262),r.position.y+57),int(q[3]),8,20)
+	var pairs=[[0,1],[1,2],[0,2]].filter(func(q):return q.all(func(i):return i in g.joined()))
+	if pairs.is_empty():
+		u.say("אביה עדיין לבד. זה ישתנה.",Vector2(720,400),24,SOFT)
+		return
+	u.say("נלחמות יחד, מדברות ליד המדורה ואוכלות פיקניק. ככה נולדים כוחות משותפים.",Vector2(520,120),18,SOFT,0,760)
+	for k in pairs.size():
+		var q=pairs[k]
+		var c=1133.0-k*413
+		var box=Rect2(c-196,160,392,476 if g.joined().size()>2 else 566)
+		u.card(box,Color(.04,.06,.2,.88),Color("#6d6488"),1,16)
+		var n=Together.hearts(g.S,q[0],q[1])
+		u.face(q[0],Vector2(c+150,206),27)
+		u.face(q[1],Vector2(c-150,206),27)
+		u.say(Together.LEVEL_NAME[n],Vector2(c,190),20,GOLD,0,200)
+		hearts(u,Vector2(c+46,216),n)
+		if n<5:
+			var from=Together.LEVEL[n]
+			u.bar(Rect2(c-90,236,180,9),(Together.points(g.S,q[0],q[1])-from)/float(Together.LEVEL[n+1]-from),Color("#ff7fb8"))
+			u.say("בלב הבא: %s"%Together.LEVEL_GIFT[n+1],Vector2(c,262),15,SOFT,0,366)
+		else:u.say(Together.LEVEL_GIFT[5],Vector2(c,262),15,GOOD,0,366)
+		var list=Together.COMBO.keys().filter(func(id):return Together.COMBO[id][2]==[mini(q[0],q[1]),maxi(q[0],q[1])])
+		for m in list.size():shared(u,list[m],Rect2(c-184,284+m*86,368,80))
+	if g.joined().size()<3:return
+	var trio=Together.COMBO.keys().filter(func(id):return Together.COMBO[id][2].size()==3)
+	for m in trio.size():shared(u,trio[m],Rect2(1329-(m+1)*413,648,392,84))
+## One shared power on its slip: what it is, or how many hearts it still waits for.
+func shared(u,id:String,r:Rect2):
+	var q=Together.COMBO[id]
+	var ok=Together.open(g.S,id)
+	u.card(r,Color("#141d4e") if ok else Color(.05,.07,.2,.5),Color("#f08fb4") if ok else Color("#5c5a78"),1,12)
+	u.pair_card(Vector2(r.end.x-44,r.get_center().y),q[2],"",70,ok,.02,3)
+	var x=r.end.x-90
+	u.say(q[0] if ok else "?",Vector2(x,r.position.y+20),18,GOLD if ok else SOFT,1,r.size.x-170)
+	if ok:
+		u.lines(q[1],Vector2(x,r.position.y+43),14,r.size.x-104,PALE,1,1.25,2)
+		for m in 3:u.star(Vector2(r.position.x+56-m*19,r.position.y+20),7,Color("#ffd65c") if m<Together.rank(g.S,id) else Color("#dccfbf"))
+	else:
+		u.say("צריך:" if q[2].size()<3 else "כל השלוש צריכות:",Vector2(x,r.position.y+52),15,SOFT,1)
+		hearts(u,Vector2(x-(58 if q[2].size()<3 else 140),r.position.y+51),int(q[3]),7,18)
+## Everyone who was helped on the way: what they gave, and where to find them.
+func people(u):
+	var n=0
+	for k in People.ALL.size():
+		var i=People.ALL[k]
+		var ok=People.met(g,i)
+		if ok:n+=1
+		var r=Rect2(1332-(k%2+1)*622+(k%2)*4,152+(k/2)*116,612,108)
+		u.card(r,Color("#141d4e") if ok else Color(.05,.07,.2,.5),Color(DB.TINT[i]) if ok else Color("#5c5a78"),1,14)
+		var at=Vector2(r.end.x-60,r.get_center().y+4)
+		if not ok:
+			u.sheet(u.square(at,74),Color("#e9dfcd"),3,3,.03)
+			u.say("?",at,34,SOFT)
+			u.say("עוד לא נפגשנו",Vector2(r.end.x-118,r.get_center().y),18,SOFT,1)
+			continue
+		u.face(i,at,38)
+		var q=People.KEEP[i]
+		u.say(DB.SIS[i],Vector2(r.end.x-118,r.position.y+25),22,GOLD,1)
+		u.say(q[4],Vector2(r.end.x-134-u.width(DB.SIS[i],22),r.position.y+26),15,SOFT,1,290)
+		u.say(q[0],Vector2(r.end.x-118,r.position.y+56),17,PALE,1,350)
+		u.say(q[1],Vector2(r.end.x-118,r.position.y+82),16,GOOD,1,370)
+		u.slot("",u.square(Vector2(r.position.x+54,r.get_center().y),66),q[2],Color(DB.TINT[i]))
+	u.say("%d מתוך %d. מי שעזרתן לו, משאיר לכן משהו."%[n,People.ALL.size()],Vector2(560,120),18,SOFT,0,640)
 # ------------------------------------------------------------------ the painted map
 func atlas(u,travel:bool):
 	u.window(Rect2(60,46,1320,732),"לאן פותחים את השער?" if travel else "ממלכת החלומות")
@@ -1679,7 +1676,7 @@ func menu(u):
 	var actions=[["איך משחקים",func():open("controls")]]
 	if g.mode!="title":
 		actions.push_front(["להמשיך לשחק",func():close()])
-		actions.append(["החבורה שלנו",func():open("sisters")])
+		actions.append(["שלוש אחיות",func():open("sisters")])
 		actions.append(["שמירת המסע",func():open("slots","save")])
 		actions.append(["גיבוי והעברה",func():open("transfer")])
 		actions.append(["שמירה וחזרה לפתיחה",func():
@@ -1946,8 +1943,8 @@ func chain(u):
 	u.pic("res://art/dudu.webp",u.square(Vector2(196,120+sin(u.t*2)*4),104))
 	var right=[0]                              # who holds whom: Arbel on one side of the middle, Abigail on the other
 	var left=[1,2]
-	for i in g.joined():
-		if i<3:continue
+	for i in People.ALL:
+		if not People.met(g,i):continue
 		if right.size()<=left.size():right.append(i)
 		else:left.append(i)
 	right.reverse()
@@ -1975,10 +1972,10 @@ func finale(u):
 	u.paper_night(600)
 	u.halo(Vector2(720,150),520,Color("#ffd873"))
 	u.pic("res://art/star.webp",u.square(Vector2(720,150+sin(u.t)*8),170))
-	var pals=g.joined().filter(func(i):return i>2)
+	var pals=People.ALL.filter(func(i):return People.met(g,i))
 	for k in pals.size():                     # they stand on both sides, the first ones in front
 		var row=k/4
-		hd(u,pals[k],Vector2([190,1250,345,1095][k%4]+[0,-70,60][row]*(1 if k%2==0 else -1),610-row*86),.78-row*.10,0,Color(1-row*.10,1-row*.10,1-row*.05))
+		guest(u,pals[k],Vector2([190,1250,345,1095][k%4]+[0,-70,60][row]*(1 if k%2==0 else -1),622-row*86),300.0-row*36,Color(1-row*.10,1-row*.10,1-row*.05))
 	for i in 3:u.painted([1,0,2][i],Vector2(530+i*190,628),1.42,0,Color.WHITE,int(u.t*.4+i)%3==0)
 	u.say("הכוכב חזר הביתה",Vector2(720,672),46,GOLD)
 	u.say("אבל אחרי העמוד האחרון יש עוד דפים. לילה מחכה לכן בכפר.",Vector2(720,718),24,PALE)

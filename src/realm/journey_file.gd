@@ -52,15 +52,26 @@ static func company(d)->bool:
 	for k in ["joined","team"]:
 		if not d.get(k) is Array or d[k].is_empty():return false
 		for i in d[k].size():
-			if not whole(d[k][i],DB.HEROES-1) or d[k].count(d[k][i])!=1:return false
+			if not whole(d[k][i],DB.PEOPLE-1) or d[k].count(d[k][i])!=1:return false
 	return d.team.size()<=4 and d.team.has(d.lead) and d.team.all(func(i):return d.joined.has(i))
-## A journey from before the friends: the three sisters are together, and four more may still join.
+## Only the sisters travel. In journeys saved when friends still walked along, those friends have been helped already:
+## they are home now, their keepsakes stay, and whatever they wore goes back into the bag.
 static func grow(d:Dictionary)->Dictionary:
-	if d.party.size()==3:
-		for i in range(3,DB.HEROES):d.party.append(DB.hero(i))
+	if not d.has("joined"):
 		d["joined"]=[0,1,2]
 		d["team"]=[0,1,2]
-	while d.party.size()<DB.HEROES:d.party.append(DB.hero(d.party.size()))          # those who came later wait for their story
+	for i in d.joined:if int(i)>2:d.flags["friend:%d"%int(i)]=1
+	for h in d.party.slice(DB.HEROES):
+		for a in DB.ACC:
+			var item=h.acc.get(a,"")
+			if item!="":d.bag[item]=int(d.bag.get(item,0))+1
+	d.party=d.party.slice(0,DB.HEROES)
+	d.gear=d.gear.filter(func(e):return int(e[0])<DB.HEROES)
+	d.joined=d.joined.filter(func(i):return int(i)<DB.HEROES)
+	d.team=d.joined.duplicate()
+	if not d.team.any(func(i):return int(i)==int(d.lead)):d.lead=int(d.team[0])
+	for q in d.get("duo",{}).keys():if not Together.COMBO.has(q):d.duo.erase(q)
+	for q in d.get("pals",{}).keys():if not q in ["0-1","0-2","1-2"]:d.pals.erase(q)
 	for h in d.party:
 		for a in DB.ACC:if not h.acc.has(a):h.acc[a]=""
 		if not h.sk.has("0"):h.sk["0"]=1
@@ -73,13 +84,13 @@ static func valid(d)->bool:
 	if not d is Dictionary or d.get("v")!=3 or not d.has("at"):return false
 	# A new v3 journey starts at the bedroom spawn, before the first step.
 	if not (d.get("map")=="bedroom" and d.at==null) and not position_ok(d.get("map"),d.at):return false
-	if not whole(d.get("lead"),DB.HEROES-1) or not whole(d.get("seals"),9) or not whole(d.get("coins")) or not whole(d.get("fights")):return false
+	if not whole(d.get("lead"),DB.PEOPLE-1) or not whole(d.get("seals"),9) or not whole(d.get("coins")) or not whole(d.get("fights")):return false
 	if not number(d.get("time")) or not number(d.get("bond"),1.0) or not number(d.get("saved",0),1.0e10):return false
 	if not whole(d.get("song",0),19) or not number(d.get("sky_time",0)) or not d.get("track_song",false) is bool:return false
-	if not d.get("party") is Array or not d.party.size() in [3,7,DB.HEROES]:return false
-	if d.has("joined") and d.joined is Array and d.party.size()>3 and d.joined.any(func(i):return whole(i) and i>=d.party.size()):return false
+	if not d.get("party") is Array or not d.party.size() in [3,7,DB.PEOPLE]:return false
+	if d.has("joined") and d.joined is Array and d.joined.any(func(i):return whole(i) and i>=d.party.size()):return false
 	for k in ["pals","duo"]:if d.has(k) and not counted(d[k]):return false
-	if d.party.size()==3 and d.lead>2 or d.party.size()!=3 and not company(d):return false
+	if d.party.size()==3 and d.lead>2 or (d.party.size()!=3 or d.has("joined")) and not company(d):return false
 	for h in d.party:
 		if not sister(h):return false
 	for k in ["flags","bag","kind","calm","quests"]:

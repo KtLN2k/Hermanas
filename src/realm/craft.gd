@@ -5,6 +5,7 @@ const White=preload("res://src/realm/white_book.gd")
 const Sewn=preload("res://src/realm/thread_book.gd")
 const Friends=preload("res://src/realm/friends_book.gd")
 const Chain=preload("res://src/realm/chain_book.gd")
+const People=preload("res://src/realm/people.gd")
 const Together=preload("res://src/realm/together.gd")
 static var NIGHT:Array=White.NIGHT+Sewn.NIGHT+Friends.NIGHT+Chain.NIGHT
 const COOK=[
@@ -34,7 +35,7 @@ static func night(g,i:int)->int:                # 0 not yet, 1 can be heard, 2 h
 	var q=NIGHT[i]
 	if g.S.flags.has("night:%d"%i):return 2
 	if q.has("told") and int(g.S.flags.get("tale:"+q.told,0))<2:return 0
-	return 1 if int(g.S.seals)>=int(q.need) and q.who.all(func(w):return int(w) in g.joined()) else 0
+	return 1 if int(g.S.seals)>=int(q.need) and q.who.all(func(w):return int(w) in People.known(g)) else 0
 static func listen(g,i:int):
 	var q=NIGHT[i]
 	var first=night(g,i)==1
@@ -44,8 +45,8 @@ static func listen(g,i:int):
 		if not first:return
 		g.S.flags["night:%d"%i]=1
 		g.S.bond=1.0
-		for w in q.who:g.gain(g.S.party[int(w)],30+35*int(q.need))
-		if q.who.size()>1:Together.grow(g,q.who,6)
+		for w in g.joined():g.gain(g.S.party[w],(30+35*int(q.need)) if w in q.who else 15+18*int(q.need))
+		Together.grow(g,q.who.filter(func(w):return int(w)<3) if q.who.filter(func(w):return int(w)<3).size()>1 else g.joined(),6 if q.who.filter(func(w):return int(w)<3).size()>1 else 2)
 		g.store()
 		g.gift(q.gift.duplicate(),"הקשר התחזק"))
 ## Whether some recipe asks for this, so that it is not swept away with the junk.

@@ -55,6 +55,8 @@ var plan={}
 class Body extends Node2D:
 	var a
 	pass
+## People are painted finer than they used to be; on the map they stay as tall as they were.
+func paper_size()->Vector2:return tex.get_size()*(320.0/560.0 if tex.get_height()==560 else 1.0)
 func setup(k:String,n:int,s:float,g:="stand"):
 	kind=k
 	id=n
@@ -134,7 +136,7 @@ func paint(b):
 	elif tex:puppet(b)
 ## The picture as a soft sheet of little squares, each pushed a bit: steps, breath, a turning head, a swishing tail.
 func puppet(b):
-	var z=tex.get_size()*scale_to
+	var z=paper_size()*scale_to
 	var flip=shown*(1.0-.26*smoothstep(0,1,turn_weight))*(-1.0 if kind=="boss" else 1.0)
 	var ph=step*(8.5 if kind=="npc" else 7.0)
 	var br=sin(clock*(2.0 if kind=="npc" else 2.8)+id)*(.012 if kind=="npc" else .028)

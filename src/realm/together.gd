@@ -1,11 +1,11 @@
 extends RefCounted
-## Powers that belong to two or three, and the friendship they grow from.
+## Powers that belong to two sisters or to all three, and the friendship they grow from.
 ## S.pals holds how much each pair went through together ("0-1": points), S.duo how often a shared power was used.
 ## Fighting side by side, talks by the fire, picnics and shared powers all add to it. Nothing takes it away.
 const DB=preload("res://src/realm/db.gd")
 const LEVEL=[0,5,16,34,60,95]               # points for each of the five hearts
-const LEVEL_NAME=["מכירים","חברים","חברים טובים","חברים קרובים","חברי לב","ביחד עד הסוף"]
-const LEVEL_GIFT=["","כוח משותף ראשון","עוד כוחות משותפים","לפעמים חבר מוסיף מכה משלו","כוחות משותפים גדולים","פעם בקרב, חבר סופג במקומך מכה שהייתה מפילה אותך"]
+const LEVEL_NAME=["מכירות","חברות","חברות טובות","חברות קרובות","חברות לב","ביחד עד הסוף"]
+const LEVEL_GIFT=["","כוח משותף ראשון","עוד כוחות משותפים","לפעמים אחות מוסיפה מכה משלה","כוחות משותפים גדולים","פעם בקרב, אחות סופגת במקומך מכה שהייתה מפילה אותך"]
 const USES=[0,6,18]                         # how many times until the second and the third rank
 ## [name, words, who, hearts, mana from each, strength of each, kind, target, effects, staging, the element of each]
 const COMBO={
@@ -15,44 +15,16 @@ const COMBO={
 "star_quilt":["שמיכה של כוכבים","אחת פורשת, אחת מכסה, וכולם מתרפאים.",[0,2],3,15,.3,"aid","party",{"heal":1,"shield":1},"ring",["light","nature"]],
 "hide_seek":["מחבואים","אביה סופרת. ארבל כבר מאחורי היצור.",[1,2],3,15,2.4,"hit","one",{"pierce":1,"weak":3},"cross",["shadow","nature"]],
 "full_moon":["ירח מלא","הצל של ארבל מתמלא באור של אביגיל.",[0,1],4,21,2.1,"hit","all",{"mark":3},"fall",["light","shadow"]],
-"rose_dance":["ריקוד הוורדים","הילה מנגנת מהר יותר ויותר, וארבל לא מפספסת צעד.",[1,6],2,11,1.3,"hit","all",{},"cross",["shadow","rose"]],
-"wood_song":["שיר היער","העלים מצטרפים לפזמון. כולם מתרפאים ונקיים.",[2,6],2,11,.3,"aid","party",{"heal":1,"clean":1},"ring",["nature","rose"]],
-"star_lullaby":["שיר ערש לכוכב","גם יצורים כועסים נרדמים כששרים להם יפה.",[0,6],3,15,1.2,"hit","all",{"sleep":1,"slow":2},"fall",["light","rose"]],
-"sword_dagger":["חרב ופגיון","איתן מלמעלה, ארבל מלמטה.",[1,3],2,10,2.0,"hit","one",{},"cross",["rose","wind"]],
-"over_shield":["חץ מעל המגן","אביה עומדת על המגן של איתן. משם רואים הכול.",[2,3],2,11,1.3,"hit","all",{"mark":2},"fall",["nature","wind"]],
-"shield_light":["מגן של אור","האור עובר, המכות לא.",[0,3],3,15,.32,"aid","party",{"shield":1,"guard":3},"ring",["light","wind"]],
-"hot_sword":["חרב בוערת","שלהבת מדליקה את החרב. איתן מנסה לא להיבהל.",[3,4],2,11,2.0,"hit","one",{"burn":3},"cross",["wind","fire"]],
-"fire_snow":["אש ושלג","ענן של אדים, ואף אחד לא רואה כלום. חוץ מהם.",[4,5],2,12,1.35,"hit","all",{"weak":3},"fall",["fire","ice"]],
-"ember_arrow":["חץ גחלת","חץ אחד עם נקודה חמה בקצה.",[2,4],3,15,2.4,"hit","one",{"burn":4,"crit":.15},"join",["nature","fire"]],
-"comet":["שביט","ראש של אש וזנב של כוכבים.",[0,4],4,21,2.15,"hit","all",{"burn":3},"fall",["light","fire"]],
-"quiet_note":["שקט מוזיקלי","ההפסקה שבין שני תווים. כולם מקבלים מאנה.",[5,6],3,6,30,"aid","party",{"mana":1,"clean":1},"ring",["ice","rose"]],
-"sparkling_ice":["קרח מנצנץ","הקרח מפזר את האור לכל הכיוונים.",[0,5],3,15,1.65,"hit","all",{"slow":2},"fall",["light","ice"]],
-"ice_slide":["החלקה על הקרח","שלגון סולל, ארבל מחליקה, היצור נופל.",[1,5],3,15,2.3,"hit","one",{"stun":1},"cross",["rose","ice"]],
-"cold_wave":["גל קפוא","הגל נעצר באמצע. היצורים בתוכו.",[5,7],2,12,1.35,"hit","all",{"slow":3},"fall",["ice","ice"]],
-"net_shadow":["רשת וצל","קודם הרשת, ואז ההפתעה.",[1,7],2,11,2.0,"hit","one",{"delay":1},"cross",["shadow","ice"]],
-"bait":["פיתיון","גל משליך, אביה מחכה. שניהם טובים בזה.",[2,7],3,14,2.4,"hit","one",{"mark":4},"join",["nature","ice"]],
-"two_lamps":["שתי מנורות","אור גדול ואור קטן. מי שנח קם.",[0,8],3,18,.34,"aid","party",{"heal":1,"wake":1},"ring",["light","light"]],
-"night_light":["אור לילה","נורית מאירה, לילה מחשיך, ובאמצע נעים.",[8,12],2,12,1.35,"hit","all",{"weak":2},"fall",["light","shadow"]],
-"giant_lantern":["פנס ענק","נורית מחזיקה. שלהבת סוף סוף לא צריכה להנמיך.",[4,8],4,21,2.2,"hit","all",{"burn":3},"fall",["fire","light"]],
-"feather_arrow":["נוצה וחץ","הבז מכוון, אביה משחררת.",[2,9],2,11,2.0,"hit","one",{"crit":.2},"join",["nature","wind"]],
-"sky_watch":["משמר ונסיך","הנסיך פוקד, והשומר כבר עשה.",[3,9],2,11,1.3,"hit","all",{},"cross",["wind","wind"]],
-"wind_sea":["רוח וים","ככה נולדת סערה.",[7,9],4,20,2.15,"hit","all",{"delay":1},"fall",["ice","wind"]],
-"two_mountains":["שני הרים","אין מעבר.",[3,10],3,14,.34,"aid","party",{"shield":1,"guard":4},"ring",["wind","nature"]],
-"furnace":["כבשן","אבן חמה מאוד, זרוקה רחוק מאוד.",[4,10],3,15,2.5,"hit","one",{"burn":3,"pierce":1},"join",["fire","nature"]],
-"gem_mine":["מכרה של אבני חן","סלע חוצב, ספיר בוחרת, היצורים חוטפים.",[10,11],2,12,1.3,"hit","all",{"steal":1},"fall",["nature","rose"]],
-"gentle_theft":["שוד עדין","ספיר מסיחה את הדעת. ארבל מחזירה את הכעס למקום.",[1,11],2,10,1.9,"hit","one",{"steal":1,"weak":3},"cross",["shadow","rose"]],
-"rainbow":["קשת בענן","קרן אחת, מנסרה אחת, שבעה צבעים.",[0,11],4,21,2.15,"hit","all",{"mark":3},"join",["light","rose"]],
-"avia_shadow":["הצל של אביה","הם זזים יחד בלי לתאם. ככה זה כשהכרתם לפני כולם.",[2,12],3,15,2.45,"hit","one",{"pierce":1},"join",["nature","shadow"]],
-"twice_dark":["פעמיים בחושך","לא ברור מי הצל ומי ארבל.",[1,12],4,20,3.0,"hit","one",{"crit":.25},"cross",["rose","shadow"]],
+"bed_story":["סיפור לפני השינה","אביגיל מספרת, ארבל עושה את הקולות. היצורים נרדמים באמצע.",[0,1],2,12,1.1,"hit","all",{"sleep":1,"slow":2},"fall",["light","rose"]],
+"two_doors":["שתי דלתות","אביגיל פותחת דלת של אור, ארבל יוצאת מהשנייה.",[0,1],5,24,3.3,"hit","one",{"pierce":1,"crit":.25},"cross",["light","shadow"]],
+"spinning_top":["סביבון","ארבל מסתובבת, אביה יורה מתוך הסיבוב.",[1,2],2,11,1.3,"hit","all",{},"cross",["rose","nature"]],
+"blossom":["מטר פריחה","עלי כותרת מכל הכיוונים, ובאמצע שתי אחיות צוחקות.",[1,2],4,21,2.15,"hit","all",{"poison":3},"fall",["rose","nature"]],
+"night_lamp":["מנורת לילה","אחת מדליקה, אחת שומרת. מי שנח קם.",[0,2],2,14,.3,"aid","party",{"heal":1,"wake":1},"ring",["light","nature"]],
+"comet":["שביט","אביגיל מציירת לו זנב, ואביה משחררת אותו.",[0,2],5,24,2.35,"hit","all",{"burn":3},"fall",["light","fire"]],
 # three at once
+"blanket_fort":["אוהל משמיכות","בפנים מותר רק לאחיות. בחוץ, שידפקו.",[0,1,2],2,14,.3,"aid","party",{"shield":1,"guard":3},"ring",["light","rose","nature"]],
 "three_sisters":["שלוש אחיות","שלוש ידיים, מכה אחת.",[0,1,2],3,16,2.1,"hit","all",{"bless":.15},"fall",["light","rose","nature"]],
-"weather":["מזג אוויר","רוח, אש וקרח. תלוי את מי שואלים.",[3,4,5],3,18,2.1,"hit","all",{"weak":2,"slow":2},"fall",["wind","fire","ice"]],
-"sunrise":["זריחה","קודם נר, אחר כך פנס, ואז שמש.",[0,4,8],3,19,2.2,"hit","all",{"burn":2,"mark":2},"fall",["light","fire","light"]],
-"fortress":["מבצר","מגן, סלע ויהלום. אפשר ללכת לישון.",[3,10,11],3,18,.5,"aid","party",{"shield":1,"guard":4,"heal":1},"ring",["wind","nature","rose"]],
-"harbor_band":["להקת הנמל","עוד, חכה ומשרוקית. נשמע נורא, עובד נהדר.",[6,7,9],3,18,.36,"aid","party",{"heal":1,"haste":4,"might":4},"ring",["rose","ice","wind"]],
-"pirates":["שודדי הים","דגל עם חיוך עליו.",[1,7,9],3,17,3.0,"hit","one",{"steal":1,"crit":.15},"cross",["rose","ice","wind"]],
-"small_ones":["הקטנים","תמיד אומרים להם לחכות בצד. לא היום.",[2,5,12],3,18,3.1,"hit","one",{"pierce":1,"slow":3},"join",["nature","ice","shadow"]],
-"campfire":["שיר מדורה","אש קטנה, שיר ישן, וסלע ששר נמוך.",[4,6,10],3,18,.4,"aid","party",{"heal":1,"wake":1,"regen":4,"might":3},"ring",["fire","rose","nature"]]}
+"morning_run":["מי אחרונה לסלון","אף אחת לא רוצה להיות האחרונה.",[0,1,2],5,20,3.0,"hit","all",{"crit":.2},"fall",["light","rose","nature"]]}
 
 static func key(a:int,b:int)->String:return "%d-%d"%[mini(a,b),maxi(a,b)]
 static func points(S:Dictionary,a:int,b:int)->int:return int(S.get("pals",{}).get(key(a,b),0))
@@ -100,4 +72,4 @@ static func remember(d:Dictionary):
 	d["pals"]={}
 	d["duo"]={}
 	var n=int(d.get("fights",0))
-	for a in d.joined:for b in d.joined:if int(a)<int(b):d.pals[key(int(a),int(b))]=mini(LEVEL[4],3+n/2 if int(b)<3 else n/4)
+	for a in d.joined:for b in d.joined:if int(a)<int(b):d.pals[key(int(a),int(b))]=mini(LEVEL[4],3+n/2)

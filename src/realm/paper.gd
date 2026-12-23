@@ -14,6 +14,7 @@ const Chimes=preload("res://src/realm/chimes.gd")
 const U=.01                       # one map unit in the theatre
 const LEAN=-15.0                  # cut-outs lean back a little, toward the reader
 const GIRL=1.14
+const CUT=.82                      # figures in a battle, against the page they stand on
 const F=.0098                     # one screen unit of a battle
 const HIDE=2                      # canvas layer nobody looks at
 const MOVING=["lever","leveron","gate","gateopen","spikes","seal","plate","platedown"]
@@ -38,6 +39,8 @@ static var card_code:Shader
 static var ground_code:Shader
 var g
 var eye:Camera3D
+var tremor=0.0                 # the ground moves
+var slide=Vector2.ZERO          # how far the page still has to come in, and from where
 var env:Environment
 var sun:DirectionalLight3D
 var field:Node3D
@@ -196,6 +199,19 @@ func aim_eye(at:Vector3,fov:float):
 	eye.keep_aspect=Camera3D.KEEP_WIDTH if g.sideways else Camera3D.KEEP_HEIGHT
 	eye.fov=fov
 	if g.sideways:eye.rotate_object_local(Vector3.BACK,PI*.5)
+	if tremor>.001 and not g.conf.reduce:
+		var hit=tremor*tremor
+		eye.rotate_object_local(Vector3.BACK,sin(t*31)*hit*.016)
+		eye.rotate_object_local(Vector3.RIGHT,sin(t*43+1)*hit*.006)
+	# while one page gives way to the next, the camera comes in over the table from the side
+	if slide==Vector2.ZERO:
+		if eye.h_offset!=0 or eye.v_offset!=0:
+			eye.h_offset=0
+			eye.v_offset=0
+	else:
+		var high=2.0*eye.position.distance_to(at)*tan(deg_to_rad(fov*.5))
+		eye.h_offset=-slide.x*high*.80*g.screen.size.x/g.screen.size.y
+		eye.v_offset=slide.y*high*.86
 ## (The rays of a camera already follow the turn of the page by themselves; `unproject_position` does not.)
 func unproject(p:Vector2)->Vector2:
 	var o=eye.project_ray_origin(p)
@@ -233,6 +249,12 @@ func _process(dt):
 		if map_node!=g.world.base:page()
 		walk(dt)
 	elif duel.visible:battle(dt)
+	tremor=move_toward(tremor,0,dt*.75)
+	if on_field and not g.conf.reduce:                # somebody has a small rain of her own
+		for a in g.world.people:
+			if is_instance_valid(a) and a.has_meta("rain") and a.position.distance_to(g.world.here())<900 and int(t*22)!=int((t-dt)*22):
+				var b=bit("drop_blue",.11,at3(a.position)+Vector3(randf_range(-.62,.62),2.5,randf_range(-.1,.25)),.62)
+				b.v=Vector3(0,-3.9,0)
 	loose(dt)
 	release_slots()
 
@@ -438,7 +460,7 @@ func actor(c,a,p:Vector3,unit_:float,dt:float,lean:float,up:float):
 		c.face(a.tex)
 		c.put("region",Vector4(0,0,1,1))
 		c.put("foot",.035)
-		c.size=a.tex.get_size()*z*unit_
+		c.size=a.paper_size()*z*unit_
 		want=180.0 if (a.face<0)!=(a.kind=="boss") else 0.0
 		c.yaw=move_toward(c.yaw,want,dt*900) if c.has_meta("yes") else want
 		c.set_meta("yes",true)
@@ -695,7 +717,7 @@ func lay(f):
 			if u.node.gl:u.node.gl.visible=false
 			var tex=window_for(u.node,480,.80,1.4)
 			for s in slots:if s!=null and s.n==u.node:s["duel"]=true
-			var c=cut(duel,tex,Vector2(480,480)*F*1.12,.20)
+			var c=cut(duel,tex,Vector2(480,480)*F*1.12*CUT,.20)
 			c.put("rim",Vector2(.0105,.0105))
 			c.set_meta("d",.45+u.at*.12)
 			c.set_meta("b",t)
@@ -735,7 +757,7 @@ func battle(dt):
 			continue
 		var n=u.node
 		if u.side==1:
-			actor(c,n,duel3(n.position)+Vector3(0,.04,0),F*1.06,dt,-6,rise(c))
+			actor(c,n,duel3(n.position)+Vector3(0,.04,0),F*1.06*(CUT if n.kind!="boss" else .92),dt,-6,rise(c))
 			c.put("tint",tone.lerp(Color.WHITE,.5))
 		else:
 			c.visible=n.visible
@@ -766,7 +788,7 @@ func duel_spot(p:Vector2)->Vector3:
 			cost=c
 			best=n
 	if best==null or cost>260:return duel3(Vector2(p.x,560),maxf(0,560-p.y))
-	return duel3(Vector2(p.x,best.y),maxf(0,best.y-p.y)*1.06)
+	return duel3(Vector2(p.x,best.y),maxf(0,best.y-p.y)*1.06*CUT)
 func glass(p:Vector2)->Vector2:return g.glass.affine_inverse()*onpage(eye.unproject_position(duel_spot(p)))
 
 # ------------------------------------------------------------------ scraps: every effect in the game
@@ -784,13 +806,14 @@ func effect(f,file:String,size:float,fps:float,loops:int):
 	if bits.size()>230:return
 	var fight=g.mode=="fight"
 	var p=duel_spot(f.position) if fight else at3(f.position+Vector2(0,30),30)
-	var r=size*(F if fight else U)*.5
+	var r=size*(F*.9 if fight else U)*.5
 	var pace=clampf(fps/22.0,.6,2.0)
 	if file.begins_with("s") and file.count("_")==2:
 		var q=file.trim_prefix("s").split("_")
 		var row=DB.SKILL[int(q[0])][int(q[1])]
 		var tone=TONE[row[8]]
 		power(f,p,r,row,tone,int(q[2]),pace,loops,int(q[0]))
+		if fight and loops!=0 and g.rank(int(q[0]),int(q[1]))>=3:peak(p,r,str(row[8]),int(q[2]),pace,row[2]=="hit")
 		return
 	var parts=file.split("_")
 	var k=int(parts[1])
@@ -903,6 +926,82 @@ func power(f,p:Vector3,r:float,row,tone:Array,phase:int,pace:float,loops:int,who
 		_:
 			style("swirl",tone[0],p,minf(r,1.4),pace)
 			if grand:style("rain",tone[0],p,r,pace)
+## A power that was practiced to its last rank does not look like the others: a rug of light under her feet while it
+## gathers, and where it lands each element ends in its own way.
+const PEAK={"fire":["flame_red","flame_amber","spark_gold"],"light":["sun_gold","star_gold","star_pale"],"ice":["crystal_ice","star_blue","spark_ice"],"shadow":["moon_violet","star_violet","spark_violet"],"rose":["heart_rose","petal_rose","spark_gold"],"nature":["leaf_green","leaf_amber","sun_gold"],"wind":["star_blue","leaf_sea","spark_white"]}
+var peaked=-9.0
+func peak(p:Vector3,r:float,el:String,phase:int,pace:float,hit:bool):
+	var q=PEAK[el]
+	if phase==0:
+		var rug=bit(q[0],2.7,Vector3(p.x,.035,p.z),1.15/pace)
+		rug.k="rug"
+		rug.s=130
+		for i in 14:
+			var b=bit(q[1+i%2],.34,Vector3(p.x,.1,p.z),1.25/pace)
+			b.k="swirl"
+			b.v=Vector3(i*TAU/14,1.35,3.0)
+			b.d=i*.03
+			b.s=260
+		return
+	if hit!=(phase==2) or t-peaked<.5:return          # where it lands, once
+	peaked=t
+	r=clampf(r*1.5,1.3,2.0)
+	var big=bit(q[0],r*1.05,p+Vector3(0,.1,-.35),1.05/pace)
+	big.k="pop"
+	big.s=26
+	match el:
+		"fire","nature":                      # pillars that climb out of the page
+			for i in 15:
+				var b=bit(q[i%3],randf_range(.4,.72),Vector3(p.x+(i%5-2)*r*.34,.05,p.z+randf_range(-.3,.6)),1.0/pace)
+				b.v=Vector3(randf_range(-.15,.15),randf_range(3.4,6.4),0)
+				b.a=-4.2
+				b.d=(i%5)*.06
+				b.s=randf_range(-120,120)
+		"light","wind":                       # two rings that open one inside the other
+			for ring in 2:
+				for i in 16:
+					var a=TAU*i/16
+					var b=bit(q[1+ring],.40-.08*ring,p,.95/pace)
+					b.v=Vector3(cos(a),sin(a)*.85,0)*r*(2.3-ring*.8)
+					b.a=0.0
+					b.d=ring*.14
+					b.s=300
+		"ice","shadow":                       # everything falls inward, and then breaks
+			for i in 16:
+				var a=TAU*i/16
+				var b=bit(q[1+i%2],.42,p+Vector3(cos(a),sin(a),0)*r*1.7,.55/pace)
+				b.v=-Vector3(cos(a),sin(a),0)*r*2.9
+				b.s=200
+			for i in 14:
+				var a=TAU*i/14+.2
+				var b=bit(q[1+i%2],.36,p,.9/pace)
+				b.v=Vector3(cos(a),sin(a)*.8+.4,.2)*r*2.6
+				b.a=-r*3.0
+				b.d=.5/pace
+				b.s=-320
+		_:                                    # a slow whirl of petals round the place
+			for i in 26:
+				var b=bit(q[1 if i%4 else 0],randf_range(.26,.44),p,1.5/pace)
+				b.k="swirl"
+				b.v=Vector3(i*TAU/13*2.0,r*(.6+.5*(i%3)),r*1.7)
+				b.d=i*.018
+				b.s=220
+## An earthquake on a table of paper: the camera trembles, dust jumps from the ground and scraps come down from above.
+func quake(power:float):
+	tremor=maxf(tremor,power)
+	if g.mode!="field" or g.world.m.is_empty():return
+	var mid=at3(g.world.here())
+	for i in int((8 if g.thrifty or g.conf.reduce else 22)*power):
+		var a=TAU*i/22.0+randf()*.3
+		var far=randf_range(1.0,4.6)
+		var b=bit(["disc_sand","disc_white"][i%2],randf_range(.12,.3),mid+Vector3(cos(a)*far,.05,sin(a)*far*.8),randf_range(.6,1.0))
+		b.v=Vector3(cos(a)*.4,randf_range(1.2,2.6),0)
+		b.a=-6.0
+		b.d=randf()*.35
+	for i in int((5 if g.thrifty or g.conf.reduce else 16)*power):
+		var b=bit(["leaf_amber","leaf_green","petal_rose","petal_violet"][i%4],randf_range(.16,.26),mid+Vector3(randf_range(-4.5,4.5),randf_range(4.0,6.5),randf_range(-3,2.5)),randf_range(2.0,3.0))
+		b.v=Vector3(randf_range(-.3,.3),randf_range(-2.4,-1.5),0)
+		b.d=randf()*.8
 func bit(shape:String,size:float,p:Vector3,life:float)->Dictionary:
 	var c=cut(scraps,K.pic("res://art/paper/%s.png"%shape),Vector2(size,size),.5)
 	c.thick=.012
@@ -966,6 +1065,10 @@ func loose(dt):
 				c.position=b.p
 				z=0
 				c.stretch=Vector2(soft(q*4),1.25*(1.0-soft((q-.6)/.4))+.01)
+			"rug":
+				c.position=b.p
+				c.pitch=-90
+				c.stretch=Vector2.ONE*maxf(.02,spring(b.t*2.0)*(1.0-soft((q-.75)/.25)))
 			"ring":
 				c.position=b.p
 				c.pitch=-90

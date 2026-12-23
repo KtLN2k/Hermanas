@@ -538,10 +538,7 @@ const PAPER=["#bcd6f2","#f6c6da","#c9e6c0","#c3cdf0","#f7c9ad","#c4e4f3","#bfe6d
 const WASHI=["#7fb2e6","#f08fb4","#92c97c","#7f97ea","#ff9a63","#7fcdf0","#5fcdb4"]+DB.More.WASHI+["#a7a0bd","#8b74c4"]
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
 	var im=K.pic("res://art/paper/face_%d.png"%who)
-	var own=who if who<DB.HEROES else DB.HEROES+who-97
-	if who>2 and who<DB.HEROES:
-		var n=DB.look(g.S.party[who])
-		if n>0:im=K.pic("res://art/paper/face_%d_%d.png"%[who,n])
+	var own=who if who<DB.PEOPLE else DB.PEOPLE+who-97
 	var q=square(at,rad*2.0)
 	sheet(q.grow(5 if rad>20 else 3),Color.WHITE if not grey else Color("#e6dfd4"),3,7 if on else 4)
 	draw_rect(q,Color(PAPER[own]).darkened(.25 if grey else 0.0))
@@ -739,6 +736,51 @@ func paper_night(low:=640.0):
 		top.append(Vector2(box.end.x+60,box.end.y+20))
 		top.append(Vector2(box.position.x-30,box.end.y+20))
 		draw_colored_polygon(top,[Color("#54479a"),Color("#43377f"),Color("#352a68")][k])
+## What a blow was worth, in cut-out digits. A strong one is larger; a critical one bursts out of a paper star.
+func tally(at:Vector2,s:String,size:int,col:Color,kind:String,age:float,a:float,tint:Color,n:=0):
+	var big=kind=="crit"
+	var land=minf(1.0,age*(9.0 if big else 11.0))
+	if big:
+		var r=(size*1.18+width(s,size)*.30)*(.55+.45*minf(1.0,age*8))*(1.0+.10*sin(minf(age,.4)*24)*(1-minf(1,age*2.5)))
+		for k in 3:
+			var q=PackedVector2Array()
+			for i in 28:q.append(at+(Vector2(4,8) if k==0 else Vector2.ZERO)+Vector2.from_angle(TAU*i/28+age*.35)*Vector2(1.22,1)*((r+(7 if k<2 else 0))*(1.0 if i%2==0 else .68)))
+			draw_colored_polygon(q,[Color(.1,.04,.14,.26*a),Color(1,.976,.918,a),Color(Color("#ff6f7f").lerp(tint,.25),a)][k])
+		for i in 9:                            # little stars fly out of it
+			var fly=minf(1.0,age*1.5)
+			star(at+Vector2.from_angle(TAU*i/9+.4)*(r*.9+fly*110)+Vector2(0,fly*fly*46),(11-i%3*2)*(1-fly*.6),Color(Color("#ffd65c") if i%2==0 else tint,a),age*5+i)
+	elif kind=="strong":
+		var r=size*.86+width(s,size)*.34
+		var q=PackedVector2Array()
+		for i in 24:q.append(at+Vector2.from_angle(TAU*i/24)*Vector2(1.16,.92)*(r*(1.0 if i%2==0 else .84)))
+		draw_colored_polygon(q,Color(1,.976,.918,.95*a))
+	var wide=0.0
+	var pen=font
+	for c in s:wide+=pen.get_string_size(c,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+	var x=-wide*.5
+	for i in s.length():                       # digit after digit
+		var own=pen.get_string_size(s[i],HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+		var k=clampf(age*9.0-i*.55,0.0,1.0)
+		var pop=1.0+(.9 if big else .5)*(1.0-k)
+		var hop=-absf(sin(minf(1.0,age*3.2-i*.12)*PI))*(13 if big else 7) if age*3.2-i*.12>0 and age*3.2-i*.12<1 else 0.0
+		var p=at+Vector2(x+own*.5,hop+(-34*(1.0-k) if big else 0.0))
+		turned(p,(-.09 if i%2==0 else .08) if big else (-.05 if i%2==0 else .04),Vector2(-pop if mir else pop,pop))
+		var o=Vector2(-own*.5,size*.36)
+		var ink_=Color(.36,.10,.18,a*k)
+		draw_string_outline(pen,o+Vector2(2,4),s[i],HORIZONTAL_ALIGNMENT_LEFT,-1,size,int(size*.26),Color(.15,.05,.12,.30*a*k))
+		draw_string_outline(pen,o,s[i],HORIZONTAL_ALIGNMENT_LEFT,-1,size,int(size*.24),ink_)
+		draw_string(pen,o,s[i],HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color(Color("#ffe066") if big else col,a*k))
+		rest()
+		x+=own
+	if big and age>.10:
+		var t_="קריטי!" if n<1 else "רצף ×%d"%(n+1)
+		var w=width(t_,21)+38
+		var y=at.y-size*1.12-14*land
+		strip(Rect2(at.x-w*.5,y-18,w,36),Color(Color("#8a3fa8") if n>0 else Color("#e0486a"),a))
+		var was=night
+		night=true
+		say(t_,Vector2(at.x,y),21,Color(1,1,1,a),0,0,false)
+		night=was
 ## A row of stitches.
 func divider(at:Vector2,w:float,a:=1.0):
 	var n=int(w/16)
