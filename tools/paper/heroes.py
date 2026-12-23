@@ -239,7 +239,7 @@ def faces():
     q = im.crop((int(cx - s / 2), int(cy - s / 2), int(cx + s / 2), int(cy + s / 2))).resize((256, 256), Image.LANCZOS)
     bg = Image.new("RGBA", q.size, back[7] + (255,))
     bg.alpha_composite(q)
-    bg.convert("RGB").save(f"{OUT}/art/paper/face_7.png")
+    bg.convert("RGB").save(f"{OUT}/art/paper/face_97.png")
 
 
 if __name__ == "__main__":

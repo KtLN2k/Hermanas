@@ -2,6 +2,7 @@ extends Node2D
 ## A fight, seen from the side. Sisters on the right, creatures on the left, everything moves with weight and comes back to its place.
 const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
+const Together=preload("res://src/realm/together.gd")
 const DB=preload("res://src/realm/db.gd")
 const L=preload("res://src/realm/lang.gd")
 const Doll=preload("res://src/realm/doll.gd")
@@ -14,9 +15,9 @@ const SOFT=Color("#b9c3e2")
 const W=6
 ## Where one, two, three or four of them stand.
 const HOME=[[],[Vector2(1060,570)],[Vector2(1128,480),Vector2(1010,620)],[Vector2(1128,458),Vector2(985,548),Vector2(1136,648)],[Vector2(990,438),Vector2(1240,474),Vector2(862,560),Vector2(1056,668)]]
-const PLAIN=["light","rose","light","wind","fire","ice","rose"]   # the element of a simple blow
+const PLAIN=["light","rose","light","wind","fire","ice","rose"]+DB.More.PLAIN   # the element of a simple blow
 const DEN=[[],[Vector2(440,560)],[Vector2(560,478),Vector2(380,622)],[Vector2(606,446),Vector2(330,510),Vector2(512,636)],[Vector2(630,440),Vector2(356,446),Vector2(556,634),Vector2(270,640)]]
-const CMD=[["hit","תקיפה"],["skill","כוחות"],["item","תיק"],["guard","הגנה"],["bond","קשר הלב"],["flee","נסיגה"]]
+const CMD=[["hit","תקיפה"],["skill","כוחות"],["item","תיק"],["guard","הגנה"],["bond","ביחד"],["flee","נסיגה"]]
 var call_card=false
 signal chosen(act)
 signal never                # what a closed fight waits for, so none of its steps can touch what is gone
@@ -59,6 +60,8 @@ var helped=0
 var bound=[]                 # two of ours tied with one thread
 var bound_for=0
 var last_el=["",-1]          # the element of our last blow, and the turn it fell in
+var apart=0                  # turns of ours without shared powers, after the Scissors passed
+var saved=false              # once in a battle a friend stands in the way
 
 func clear():
 	token+=1
@@ -76,6 +79,8 @@ func begin(s:Dictionary,pic:Texture2D):
 	difficulty=g.difficulty()
 	charge.clear()
 	bound=[]
+	apart=0
+	saved=false
 	last_el=["",-1]
 	bird=Vector2(1310,470)
 	bird_high=250.0
@@ -252,6 +257,13 @@ func nature(u,me):
 	elif not bound.is_empty():
 		bound_for-=1
 		if bound_for<=0:cut_thread(false)
+	if has(u,"snip") and u.turns%4==2 and alive(0).size()>1:
+		apart=2*alive(0).size()
+		shout("גזירה! כל אחד לעצמו","")
+		FX.play(sky,"act_8",Vector2(1040,480),{"size":520,"fps":20*pace()})
+		g.sound("sfx_slash",-2)
+		await wait(.8)
+		if me!=token:return
 	if has(u,"lock") and u.turns%4==3:
 		var any=false
 		for h in alive(0):
@@ -350,6 +362,9 @@ func loop(me):
 			shout("זמן כפול!","")
 		else:u["again"]=false
 		u.next+=step
+		if u.side==0 and apart>0:
+			apart-=1
+			if apart==0:number_at(Vector2(1040,360),"שוב ביחד!",Color("#9bffbd"),28)
 		if u.side==0 and u.has("locked"):
 			u.locked_for-=1
 			if u.locked_for<0:
@@ -460,17 +475,30 @@ func think(u)->Dictionary:
 			if v>score:
 				score=v
 				best={"k":"skill","n":n,"to":f[0]}
+	for id in shared(u):
+		var q=Together.COMBO[id]
+		if not ready_together(u,id):continue
+		var v=Together.strength(g.S,id)*1.12
+		if q[6]=="hit":
+			var each=0.0
+			for el in q[10]:each+=(1.5 if el==f[0].weak and f[0].known else .65 if el==f[0].tough and f[0].known else 1.0)/q[10].size()
+			v*=each*(f.size() if q[7]=="all" else 1)*(2.6 if has(f[0],"lone") else 1.0)
+			if v>maxf(score,1.12):
+				score=v
+				best={"k":"duo","id":id,"to":f[0]}
+		elif q[8].has("heal") and hurt[0].hp/hurt[0].max<.45 or q[8].has("shield") and not charge.is_empty() and not charge.broken and not charge.braced:return {"k":"duo","id":id,"to":u}
 	if hurt[0].hp/hurt[0].max<.34 and int(g.S.bag.get("b0",0))>0:return {"k":"item","id":"b0","to":hurt[0]}
 	return best if score>1.2 else {"k":"hit","to":f[0]}
 # ------------------------------------------------------------------ what a sister does
 func do(u,a:Dictionary,me):
 	if not charge.is_empty():
-		charge.skill_turn=turn_count if a.k=="skill" else -1
+		charge.skill_turn=turn_count if a.k in ["skill","duo"] else -1
 		if a.k=="guard":charge.braced=true
-	if a.k in ["hit","skill"] and a.get("to") and a.to.hp<=0 and a.to.side==1 and alive(1).size()>0:a.to=alive(1)[0]
+	if a.k in ["hit","skill","duo"] and a.get("to") and a.to.hp<=0 and a.to.side==1 and alive(1).size()>0:a.to=alive(1)[0]
 	match a.k:
 		"hit":await plain(u,a.to,me)
 		"skill":await power(u,a.n,a.to,me)
+		"duo":await share(u,a.id,a.to,me)
 		"item":await use(u,a.id,a.to,me)
 		"guard":
 			u.st["guard"]=2
@@ -577,7 +605,7 @@ func tap():
 		var k=[1.5,1.0,.82,.74][difficulty]
 		ring.hit=2 if left<.13*k else 1 if left<.3*k else 0
 		if ring.hit==0:g.sound("sfx_open",-14)
-	elif menu in ["skill","item"]:back()
+	elif menu in ["skill","item","duo"]:back()
 ## What the weapon stone adds to a simple blow.
 func stone(u)->Dictionary:
 	var s=u.stats.gem
@@ -594,6 +622,14 @@ func after_blow(u,v,dealt:float):
 			if is_same(x,v):continue
 			spark("s%d_0_2"%u.who,x,130)
 			strike(u,x,1.12*s.splash,s.el,0)
+	if v.hp>0 and dealt>0 and randf()<.16:
+		var near=alive(0).filter(func(x):return not is_same(x,u) and x.has("max") and not x.st.has("sleep") and not x.st.has("stun") and Together.hearts(g.S,u.who,x.who)>=3)
+		if near.size()>0:
+			var x=near.pick_random()
+			x.node.act(["cast","slash","shoot"][x.style],pace()*1.4)
+			number(x,"גם אני!",Color("#ffb3d4"),26)
+			spark("s%d_0_2"%x.who,v,170)
+			strike(x,v,.55,PLAIN[x.who],1,{"soft":true})
 	if s.has("again") and randf()<s.again:
 		u.next-=62.0/eff(u,"spd")
 		number(u,"שוב!",Color("#ff9fd0"),28)
@@ -687,6 +723,10 @@ func power(u,n:int,v,me):
 	var rk=g.rank(u.who,n)
 	var pw=DB.strength(u.who,n,maxi(1,rk))*(1.25 if g.mastery(u.who,n)=="pow" else 1.0)
 	u["used"]=n
+	g.practice(u.who,n)
+	if e.has("mimic") and alive(1).any(func(x):return x.known):          # he wears the colour that suits him best
+		q=q.duplicate()
+		q[8]=(v if v.side==1 and v.known else alive(1).filter(func(x):return x.known)[0]).weak
 	var f="s%d_%d_"%[u.who,n]
 	u.mp-=g.mana(u.who,n)
 	shout(q[0],"skill/%d_%d.webp"%[u.who,n])
@@ -713,6 +753,8 @@ func power(u,n:int,v,me):
 	if grand:look(heart.lerp(Vector2(720,405),.35),1.12)
 	var hits=int(e.get("hits",1))
 	var r=0
+	var before=0.0
+	for x in alive(1):before+=x.hp
 	match q[7]:
 		"dash":
 			if u.who==1 and (n==10 or n==1):                       # she crosses through the shadow
@@ -823,6 +865,9 @@ func power(u,n:int,v,me):
 				spark(f+"2",x,260)
 			await wait(.5)
 	if me!=token:return
+	var took=before
+	for x in alive(1):took-=x.hp
+	if e.has("leech") and took>0 and u.hp>0:heal(u,minf(took*e.leech,u.max*.3))
 	if e.has("bless"):for h in alive(0):heal(h,h.max*e.bless*(1+u.stats.healing))
 	if e.has("might") and q[2]=="hit":for h in alive(0):h.st["might"]=e.might
 	if e.has("dodge"):u.st["dodge"]=e.dodge
@@ -979,6 +1024,161 @@ func together(_u,me):
 	shade(0)
 	look(Vector2(720,405),1.0)
 	for h in alive(0):rest(h)
+# ------------------------------------------------------------------ powers of two and of three
+## The shared powers this one has with whoever stands here now.
+func usable_bond()->bool:return g.S.bond>=1 or shared(now).size()>0
+func shared(u)->Array:
+	var here=units.filter(func(x):return x.side==0).map(func(x):return x.who)
+	return Together.COMBO.keys().filter(func(id):
+		var who=Together.COMBO[id][2]
+		return who.has(u.who) and who.all(func(i):return here.has(i)) and Together.open(g.S,id))
+func mates(u,id:String)->Array:
+	return Together.COMBO[id][2].filter(func(i):return i!=u.who).map(func(i):return by_who(i))
+## Everyone it takes is on their feet and awake, and has the mana.
+func ready_together(u,id:String)->bool:
+	var cost=int(Together.COMBO[id][4])
+	return apart<=0 and u.mp>=cost and mates(u,id).all(func(x):return x!=null and x.hp>0 and x.mp>=cost and not x.st.has("sleep") and not x.st.has("stun"))
+## A power whose light suits this element, to borrow its scraps of paper.
+func light_of(who:int,el:String,aid:bool)->String:
+	var best=0
+	for n in 12:
+		var q=DB.SKILL[who][n]
+		if (q[2]=="aid")==aid and (q[8]==el or best==0):
+			best=n
+			if q[8]==el:break
+	return "s%d_%d_"%[who,best]
+func share(u,id:String,v,me):
+	var q=Together.COMBO[id]
+	var e=q[8].duplicate()
+	e["duo"]=1
+	var crew=[u]+mates(u,id)
+	var pw=Together.strength(g.S,id)
+	var next=line(crew.size())                    # friends whose turn comes right after hers move as one
+	var row=next.slice(1).all(func(x):return crew.any(func(c):return is_same(c,x)))
+	if row:pw*=1.2
+	shout(q[0],"duo:"+id)
+	shade(.55)
+	for x in crew:
+		x.mp-=int(q[4])
+		if not is_same(x,u):x.next+=100.0/eff(x,"spd")          # it is their turn too
+		x.node.act(["hold0","fade","aimup"][x.style],pace(),true)
+		FX.play(floor_,light_of(x.who,q[10][q[2].find(x.who)],false)+"0",x.node.position+Vector2(0,-96),{"size":290,"fps":15*pace()})
+	g.sound("sfx_start",-6)
+	await wait(1.0)
+	if me!=token:return
+	if row:number_at(Vector2(1040,330),"בדיוק ביחד!",Color("#ffe07a"),32)
+	var perfect=0
+	if q[6]=="aid":
+		for x in crew:
+			x.node.act("aid" if x.style==0 else "wish",pace()*1.3)
+			FX.play(sky,light_of(x.who,q[10][q[2].find(x.who)],true)+"1",Vector2(1030,470),{"size":620,"fps":20*pace()})
+			await wait(.35)
+			if me!=token:return
+		g.sound("sfx_heal")
+		if e.has("wake"):for x in units:if x.side==0 and x.hp<=0:
+			x.hp=x.max*.5
+			x.next=40.0/x.spd
+			FX.play(sky,"aid_0",x.node.position+Vector2(0,-110),{"size":320,"fps":20*pace()})
+			wake(x)
+		for x in alive(0):
+			if e.has("heal"):heal(x,x.max*pw*(1+u.stats.healing))
+			if e.has("shield"):
+				x.shield=maxf(x.shield,x.max*pw+eff(u,"atk")*.4)
+				number(x,"מגן %d"%int(x.shield),Color("#8fd0ff"),26)
+			if e.has("mana"):
+				x.mp=minf(x.mmax,x.mp+pw+x.mmax*.08)
+				number(x,"+%d מאנה"%int(pw),Color("#6fb8ff"),24)
+			if e.has("clean"):for k in ["poison","burn","weak","sleep","stun","slow"]:x.st.erase(k)
+			for k in ["might","haste","regen","guard"]:if e.has(k):
+				x.st[k]=e[k]
+				number(x,DB.TRICK_NAME[k],Color(DB.TRICK_TINT[k]),24)
+		if e.has("guard") or e.has("shield"):if not charge.is_empty():charge.braced=true
+		await wait(.5)
+	else:
+		for i in crew.size():
+			var x=crew[i]
+			var el=q[10][q[2].find(x.who)]
+			var f=light_of(x.who,el,false)
+			var list=alive(1)
+			if list.is_empty():break
+			if q[7]=="one" and v.hp<=0:v=list[0]
+			var heart=Vector2.ZERO
+			for y in list:heart+=mid(y)/list.size()
+			var aim=heart if q[7]=="all" else mid(v)
+			look(aim.lerp(Vector2(720,405),.45),1.0+.05*(i+1))
+			if q[9]=="cross":await run_to(x,(heart+Vector2(150,110)) if q[7]=="all" else v.node.position+Vector2(128 if not v.boss else 190,5))
+			if me!=token:return
+			x.node.act(["zap","dash","loose"][x.style],pace())
+			var r=await beat(aim,.34,true)
+			if me!=token:return
+			if r==2:perfect+=1
+			g.sound("sfx_slash" if q[9]=="cross" else "sfx_magic")
+			if q[9]=="join":await shoot(f+"1",hand(x),aim,230)
+			if me!=token:return
+			FX.play(sky,f+("1" if q[9]!="join" else "2"),aim,{"size":560 if q[7]=="all" else 320,"fps":24*pace(),"flip":i%2==0})
+			shake=maxf(shake,8)
+			for y in (list if q[7]=="all" else [v]):if y.hp>0:
+				strike(x,y,pw,el,r,e)
+				spark(f+"2",y,220)
+			await wait(.22)
+			if q[9]=="cross":await hop_back(x)
+			if me!=token:return
+		if perfect==crew.size() and not alive(1).is_empty():          # every one of them on time: one more, all at once
+			number_at(Vector2(520,250),"ביחד!",Color("#ffe07a"),46)
+			flash(.8)
+			shake=18
+			g.sound("sfx_burst")
+			for x in crew:for y in (alive(1) if q[7]=="all" else [v]):if y.hp>0:strike(x,y,pw*.4,q[10][q[2].find(x.who)],2,{"duo":1,"soft":true})
+			await wait(.4)
+		if e.has("bless"):for h in alive(0):heal(h,h.max*e.bless*(1+u.stats.healing))
+	if me!=token:return
+	Together.used(g,id)
+	if q[2].size()>2:g.deed("trio")
+	bond(.10)
+	last_hero=u.who
+	last_perfect=false
+	shade(0)
+	look(Vector2(720,405),1.0)
+	await wait(.25)
+	for x in crew:if x.hp>0:rest(x)
+## The cards of the shared powers, everyone's face on each.
+func shared_cards(u,r:Rect2,list:Array,pick):
+	var show=pick
+	for i in mini(10,list.size()):
+		var x=list[i]
+		var id="o%d"%i
+		if u.hot(id):show=x
+		var up=u.hot(id) or cursor==i and u.over==null
+		var at=Vector2(r.end.x-74-(i%5)*114,r.position.y+118+(i/5)*122-(10 if up else 0))
+		var ok=usable(x)
+		if x=="heart":u.pair_card(at,g.team(),"לב אחד גדול",104,ok,0,12 if up else 5)
+		else:
+			var q=Together.COMBO[x]
+			if ok and not charge.is_empty() and not charge.broken and q[6]=="hit" and q[10].has(alive(1)[0].weak):u.sticker(at,80,Color("#bfe8a6"),t*.4)
+			u.pair_card(at,q[2],q[0],104,ok,((i%5)-2)*.02,12 if up else 5,str(q[4]))
+		u.zone(id,Rect2(at-Vector2(52,58),Vector2(104,116)),func():choose(x))
+	var here=units.filter(func(x):return x.side==0).map(func(x):return x.who)          # what these friends may still find together
+	var later=Together.COMBO.keys().filter(func(id):return not id in list and Together.COMBO[id][2].has(now.who) and Together.COMBO[id][2].all(func(i):return here.has(i)))
+	for k in mini(10-mini(10,list.size()),later.size()):
+		var i=list.size()+k
+		var q=Together.COMBO[later[k]]
+		var at=Vector2(r.end.x-74-(i%5)*114,r.position.y+118+(i/5)*122)
+		var n=int(q[3])
+		u.pair_card(at,q[2]," ",104,false,0,3)
+		g.scr.hearts(u,at+Vector2((n-1)*8,38),n,7,16,n)
+	if show==null:
+		if list.is_empty():u.say("עוד קצת קרבות ביחד, ומשהו ייוולד כאן.",Vector2(r.get_center().x,r.end.y-44),19,SOFT,0,540)
+		return
+	var a="לב אחד גדול"
+	var b="כולם יחד, בכל הכוח. ומי שנח קם."
+	if show!="heart":
+		var q=Together.COMBO[show]
+		a=q[0]+"  "+"★".repeat(Together.rank(g.S,show))
+		b=q[1]
+		if apart>0:b="המספריים הפרידו ביניכם. עוד רגע זה יעבור."
+		elif not ready_together(now,show):b="מישהו מהם צריך מאנה או לקום. מאנה לכל אחד: %d"%int(q[4])
+	u.say(a,Vector2(r.end.x-36,r.end.y-60),21,GOLD,1)
+	u.say(b,Vector2(r.end.x-36,r.end.y-32),17,PALE,1,540)
 # ------------------------------------------------------------------ hits and healing
 func resistance(who:int)->int:
 	if difficulty==0 or not spec.has("boss"):return 0
@@ -1012,6 +1212,9 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 				if not words.any(func(w):return w.s=="הד" and w.t<.9):number_at(mid(v)+Vector2(0,-v.tall*.5-40),"הד",Color("#cfd8ea"),24)
 			if last_el[0]!=el or last_el[1]!=turn_count:last_el=[el,turn_count]
 		if v.has("high"):soft*=.68 if v.high else 1.22
+		if has(v,"lone"):
+			soft*=1.5 if e.has("duo") else .55
+			if not e.has("duo") and not words.any(func(w):return w.s=="לבד זה לא מספיק" and w.t<.9):number_at(mid(v)+Vector2(0,-v.tall*.5-40),"לבד זה לא מספיק",Color("#cfd8ea"),24)
 		if has(v,"brood") and not helpers().is_empty():soft*=.45
 		if v.shield>0 and has(v,"shell") and el==v.weak:soft*=2.0
 		if el==v.weak:v["singed"]=true
@@ -1042,6 +1245,15 @@ func strike(a,v,pw:float,el:String,q:int,e:={})->float:
 		d-=s
 		if v.shield<=0:FX.play(sky,"act_11",mid(v),{"size":240,"fps":24*pace()})
 	v.ghost=v.hp/v.max
+	if v.side==0 and d>=v.hp and not saved and v.has("max") and v.has("next"):          # together to the end
+		var near=alive(0).filter(func(x):return not is_same(x,v) and x.has("next") and Together.hearts(g.S,x.who,v.who)>=5)
+		if near.size()>0:
+			saved=true
+			d=maxf(0,v.hp-1)
+			near[0].hp=maxf(1,near[0].hp-near[0].max*.12)
+			near[0].node.act("cheer%d"%near[0].style,pace())
+			number(near[0],"לא היום!",Color("#ffb3d4"),32)
+			g.sound("sfx_perfect")
 	v.hp=maxf(0,v.hp-d)
 	if d>=1:number(v,str(int(d)),Color("#ffe07a") if crit else Color("#ff9d9d") if v.side==0 else Color.WHITE,46 if crit else 36)
 	elif v.side==0:number(v,"נספג",Color("#8fd0ff"),26)
@@ -1238,7 +1450,7 @@ func boss_turn(u,v,me):
 		u["mad"]=true
 		u.atk*=1.14
 		if difficulty>=2 and spec.tier>=4:shout("חצי חיים! התקפות רחבות בין הטעינות","")
-		else:shout("%s מתעורר!"%row[0] if not u.id in [2,6,11,13] else "%s מתעוררת!"%row[0],"")
+		else:shout("%s מתעורר!"%row[0] if not u.id in [2,6,11,13,15,18] else "%s מתעוררת!"%row[0],"")
 		FX.play(sky,"foe_%d"%row[3][0],mid(u),{"size":520,"fps":18*pace()})
 		shake=16
 		await wait(.9)
@@ -1391,6 +1603,8 @@ func win(me):
 		var h=g.S.party[i]
 		if int(h.hp)<=0:h.hp=int(g.stats(i).hp*.25)
 		ups[i]=g.gain(h,xp)
+		if not i in g.team():g.rehearse(i)
+	Together.grow(g,g.team(),4 if boss else 1)
 	if g.S.flags.get("bless",0)>0:g.S.flags["bless"]-=1
 	prize={"xp":xp,"gold":gold,"loot":loot,"gear":gear,"ups":ups,"t":0.0}
 	if sim:
@@ -1437,6 +1651,7 @@ func options()->Array:
 	match menu:
 		"main":return CMD.map(func(c):return c[0])
 		"skill":return known()
+		"duo":return shared(now)+(["heart"] if g.S.bond>=1 else [])
 		"item":return pack()
 		"foe":return alive(1)
 		"ally":return units.filter(func(u):return u.side==0 and (u.hp<=0)==(act.k=="item" and DB.ITEM[act.id][4].has("revive")))
@@ -1450,13 +1665,14 @@ func pack()->Array:return DB.ITEM.keys().filter(func(id):return DB.ITEM[id][2]==
 func usable(x)->bool:
 	match menu:
 		"main":
-			if x=="bond":return g.S.bond>=1
+			if x=="bond":return g.S.bond>=1 or shared(now).size()>0 or alive(0).size()>1
 			if x=="flee":return not spec.has("boss")
 			if x=="item":return pack().size()>0
 		"skill":return g.mana(now.who,x)<=now.mp and int(now.get("locked",-1))!=x
+		"duo":return x=="heart" or ready_together(now,x)
 	return true
 func back():
-	if menu in ["skill","item"]:menu="main"
+	if menu in ["skill","item","duo"]:menu="main"
 	elif menu in ["foe","ally"]:menu="main" if act.k=="hit" else act.k
 	cursor=0
 func choose(x):
@@ -1471,6 +1687,7 @@ func choose(x):
 				act={"k":"hit"}
 				aim_foe()
 			elif x in ["skill","item"]:menu=x
+			elif x=="bond":menu="duo"
 			else:chosen.emit({"k":x})
 		"skill":
 			act={"k":"skill","n":x}
@@ -1482,6 +1699,15 @@ func choose(x):
 				_:
 					act["to"]=alive(1)[0]
 					chosen.emit(act)
+		"duo":
+			if x=="heart":
+				chosen.emit({"k":"bond"})
+				return
+			act={"k":"duo","id":x}
+			if Together.COMBO[x][7]=="one":aim_foe()
+			else:
+				act["to"]=alive(1)[0]
+				chosen.emit(act)
 		"item":
 			act={"k":"item","id":x}
 			var e=DB.ITEM[x][4]
@@ -1629,10 +1855,13 @@ func paint(u):
 	cards(u)
 	u.lens(false)
 	if call[1]>0:
-		var keeper=alive(1).any(func(q):return q.boss) and not call[2].begins_with("skill/")
+		var keeper=alive(1).any(func(q):return q.boss) and not call[2].begins_with("skill/") and not call[2].begins_with("duo:")
 		u.lens(keeper)
 		var a=minf(1,call[1]*3)*minf(1,(1.7-call[1])*8)
-		if call[2].begins_with("skill/"):       # the card she plays, laid on the table
+		if call[2].begins_with("duo:"):          # their own card, with everyone on it
+			u.pair_card(Vector2(720,lerpf(-60,176,a)),Together.COMBO[call[2].substr(4)][2],call[0],150,true,lerpf(-.3,-.05,a),11)
+			call_card=true
+		elif call[2].begins_with("skill/"):       # the card she plays, laid on the table
 			u.power_card(Vector2(720,lerpf(-60,176,a)),call[2],call[0],132,true,lerpf(-.3,-.05,a),11)
 			call_card=true
 		else:call_card=false
@@ -1722,7 +1951,7 @@ func commands(u,list:Array,pick):
 		u.mirror(o.x+(472 if two else 322))
 		for i in CMD.size():
 			var c=CMD[i]
-			var ok=c[0]!="bond" or g.S.bond>=1
+			var ok=c[0]!="bond" or usable_bond()
 			if c[0]=="flee" and spec.has("boss"):ok=false
 			if c[0]=="item" and pack().is_empty():ok=false
 			var r=Rect2(o.x+530-(i%3 if two else i)*100,o.y+690-(116 if two and i<3 else 0),84,84)
@@ -1738,12 +1967,15 @@ func commands(u,list:Array,pick):
 		if menu!="main":u.button("undo",Rect2(o.x+(326 if two else 60),o.y+(640 if two else 648),130,48 if two else 40),"חזרה",func():back(),{"size":17})
 		u.unmirror()
 		return
-	var r=Rect2(26,412,612,382) if menu=="skill" else Rect2(26,440,612,352)
+	var r=Rect2(26,412,612,382) if menu in ["skill","duo"] else Rect2(26,440,612,352)
 	r.position+=Vector2(-g.extra.x,g.extra.y)
 	u.mirror(r.get_center().x)
-	u.window(r,"הכוחות של "+now.name if menu=="skill" else "התיק")
+	u.window(r,"הכוחות של "+now.name if menu=="skill" else "ביחד עם "+now.name if menu=="duo" else "התיק")
 	u.button("undo",Rect2(r.position.x+18,r.position.y+16,118,46),"חזרה",func():back(),{"size":16})
 	var show=pick
+	if menu=="duo":
+		shared_cards(u,r,list,pick)
+		return
 	var per=7 if menu=="skill" and list.size()>12 else 6      # the crowning power is a thirteenth card
 	for i in mini(per*2,list.size()):
 		var x=list[i]

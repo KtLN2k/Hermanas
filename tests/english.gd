@@ -4,6 +4,7 @@ const DB=preload("res://src/realm/db.gd")
 const L=preload("res://src/realm/lang.gd")
 const Tales=preload("res://src/realm/tales.gd")
 const Craft=preload("res://src/realm/craft.gd")
+const Together=preload("res://src/realm/together.gd")
 const Tower=preload("res://src/realm/tower.gd")
 const Chimes=preload("res://src/realm/chimes.gd")
 const Trail=preload("res://src/realm/trail.gd")
@@ -45,15 +46,16 @@ func window(n:String,a:="",tabs:=1):
 func rich():
 	g.S=g.fresh()
 	g.S.seals=6
-	g.S.joined=[0,1,2,3,4,5,6]
+	g.S.joined=range(13)
 	g.S.team=[0,1,2,3]
 	g.S.coins=99999
 	for k in ["intro","end"]:g.S.flags[k]=1
 	for r in DB.REGION+["village"]:g.S.flags["met:"+r]=1
-	for i in 7:
+	for i in 13:
 		var h=g.S.party[i]
 		h.lv=30
 		h.pts=60
+		for k in 13:h.use[str(k)]=99 if i%3>0 or k==0 else 0
 		for b in DB.BRANCH[i]:for k in b[1]:while g.learn_block(i,k)=="" and g.rank(i,k)<2+k%2:g.learn(i,k)
 		for s in 6:h.eq[s]=[DB.TIER[6],s%4]
 	for id in DB.ITEM:g.S.bag[id]=3
@@ -72,8 +74,8 @@ func run():
 	g.conf.music=0
 	await frames(4)
 	g.speak_in("en")
-	for t in [DB.SIS,DB.JOB,DB.SET_NAME,DB.SET_WORDS,DB.SLOT_NAME,DB.WEAPON,DB.RARITY_NAME,DB.REGION_NAME,DB.DIFFICULTY,DB.RULES,DB.EL_NAME,DB.SKILL,DB.MASTERY,DB.BRANCH,DB.STAT_NAME,DB.ITEM,DB.KIND_NAME,DB.SHOP,DB.FOE,DB.BOSS,DB.TRAIT,DB.CAPTAIN,DB.TRICK_NAME,DB.WORDS,DB.QUEST,DB.GOAL,DB.MEET,DB.NPC,DB.STORY,Tales.TALES,Craft.NIGHT,Tower.NAME,Chimes.VERSES,Trail.BOOK,Tales.Book.OPEN,Tales.Book.OPEN_GOAL,Tales.Book.VOICES,Tales.Book.FAREWELL,g.prologue.PAGES]:all(t)
-	for w in 7:for s in 6:for k in 10:all(DB.gear_name(w,s,k))
+	for t in [DB.SIS,DB.JOB,DB.SET_NAME,DB.SET_WORDS,DB.SLOT_NAME,DB.WEAPON,DB.RARITY_NAME,DB.REGION_NAME,DB.DIFFICULTY,DB.RULES,DB.EL_NAME,DB.SKILL,DB.MASTERY,DB.BRANCH,DB.STAT_NAME,DB.ITEM,DB.KIND_NAME,DB.SHOP,DB.FOE,DB.BOSS,DB.TRAIT,DB.CAPTAIN,DB.TRICK_NAME,DB.WORDS,DB.QUEST,DB.GOAL,DB.MEET,DB.NPC,DB.STORY,Tales.TALES,Craft.NIGHT,Together.COMBO,Together.LEVEL_NAME,Together.LEVEL_GIFT,Tower.NAME,Chimes.VERSES,Trail.BOOK,Tales.Book.OPEN,Tales.Book.OPEN_GOAL,Tales.Book.VOICES,Tales.Book.FAREWELL,g.prologue.PAGES]:all(t)
+	for w in 13:for s in 6:for k in 10:all(DB.gear_name(w,s,k))
 	for f in DirAccess.get_files_at("res://data/maps"):if f.ends_with(".json"):all(JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/"+f)).name)
 	g.intro=9
 	await frames(3)
@@ -102,7 +104,7 @@ func run():
 	await window("bag","",4)
 	await window("camp","",3)
 	await window("journal","",6)
-	for i in 7:
+	for i in 13:
 		g.scr.open("hero")
 		g.scr.who=i
 		for s in 6:
@@ -117,6 +119,16 @@ func run():
 	await window("tree")
 	for a in DB.SHOP:await window("shop",a,3 if a=="smith" else 2)
 	for n in ["sisters","map","travel","board","hall","words","menu","tower","finale","drawing","slots","transfer"]:await window(n,"save" if n=="slots" else "")
+	for a in 13:for b in a:g.S.pals["%d-%d"%[b,a]]=(a*b*7)%100
+	g.S.duo={"star_shadow":20,"light_bow":7}
+	for i in 13:
+		g.scr.open("pals")
+		g.scr.who=i
+		for z in g.joined():
+			g.scr.other=z
+			await frames(1)
+	g.scr.open("chain")
+	await frames(3)
 	g.scr.open("string")
 	for k in 8:
 		g.scr.since=g.ui.t-2.7*k
@@ -158,8 +170,11 @@ func run():
 		if g.fight.now==null or g.fight.now.get("side",1)!=0:
 			print("HEBREW nobody had a turn ",[g.mode,g.fight.menu,g.busy,g.talk.size(),g.popup.size(),g.fight.over,g.fight.now.get("name","") if g.fight.now!=null else "-"])
 			continue
-		for m in ["skill","item","main"]:
-			g.fight.menu=m
+		var kept=g.S.pals
+		for m in ["skill","duo","duo!","item","main"]:
+			if m=="duo!":g.S.pals={}               # and with nothing shared yet
+			else:g.S.pals=kept
+			g.fight.menu=m.trim_suffix("!")
 			for i in 4:
 				g.fight.cursor=i
 				await frames(2)

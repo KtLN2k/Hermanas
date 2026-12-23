@@ -494,20 +494,23 @@ func limb(src:Array,n:String,a:Vector2,b:Vector2,l:float,w:Transform2D,f:=1.0):
 	part(src,n,w*Transform2D(d.angle()-PI*.5,Vector2(f,clampf(d.length()/l,.3,1.15)),0,a))
 func _draw():
 	if sketch==null:paint(self,Transform2D.IDENTITY)
-const TALL=[0,0,0,150.0,160.0,140.0,138.0]
+const TALL=[0,0,0,150.0,160.0,140.0,138.0]+DB.More.TALL
+const WALKS=[3,5,6]                # who has a painted walk; the others hop along
 ## How a friend's card leans, hops and turns for the movement the hidden puppet is playing.
 ## `cell` is the part of the picture, `size` the height of the whole picture on the map.
 func card()->Dictionary:
 	var o={"tex":K.pic("friend/%d_%d.webp"%[hero,outfit]),"cell":Rect2(0,0,1,1),"size":TALL[hero],"foot":.012,"tilt":0.0,"lift":air,"st":Vector2.ONE,"flip":false}
 	var going=anim in [WALK,RUN,JUMP] and clip in ["walk","run","jump"]
 	var side="S" if dir in [0,1,7] and not going else ["S","E","E","E","N","W","W","W"][dir]
-	if hero!=4 and (going or side!="S"):
+	if hero in WALKS and (going or side!="S"):
 		o.tex=K.pic("friend/%d_%d_walk.webp"%[hero,outfit])
 		var f=int(fposmod(t,8.0)*.5)%4 if going else 1
 		o.cell=Rect2(f*.25,{"S":0,"E":1,"N":2,"W":3}[side]*.25,.25,.25)
 		o.size=TALL[hero]*1.07
 		o.foot=.043
-	elif dir in [5,6,7]:o.flip=hero==4
+	elif dir in [5,6,7]:o.flip=true
+	if hero==12:                       # a shadow never quite touches the ground
+		o.lift+=16.0+4.0*sin(clock*2.1)
 	if going:
 		var s=t/8.0*TAU
 		o.tilt=sin(s*2.0)*(5.0 if clip=="run" else 3.2)

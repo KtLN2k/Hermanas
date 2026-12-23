@@ -34,6 +34,7 @@ func loadout(t:int,prepared:bool):
 		var h=g.S.party[i]
 		h.lv=LEVELS[t]
 		h.pts=h.lv+t
+		g.seasoned(i)
 		for b in DB.BRANCH[i]:
 			for k in b[1]:
 				if g.rank(i,k)==0 and g.learn_block(i,k)=="":g.learn(i,k)

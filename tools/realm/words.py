@@ -9,7 +9,7 @@ H = re.compile("[\u05d0-\u05ea]")
 
 def words():
     out = {}
-    for f in ["ui", "game", "screens", "fight", "db", "prologue", "tales", "tales_book", "trail", "trail_book", "chimes", "white_book", "thread_book", "craft", "tower", "weather", "wildlife", "world", "lantern_walk", "transfer", "casual", "cover", "studio", "paper", "actor", "journey_file"]:
+    for f in ["ui", "game", "screens", "fight", "db", "prologue", "tales", "tales_book", "trail", "trail_book", "chimes", "white_book", "thread_book", "friends", "together", "friends_book", "chain_book", "craft", "tower", "weather", "wildlife", "world", "lantern_walk", "transfer", "casual", "cover", "studio", "paper", "actor", "journey_file"]:
         s = open(f"{R}/src/realm/{f}.gd", encoding="utf8").read()
         s = re.sub(r"(?m)^\s*#.*$", "", s)
         for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', s):

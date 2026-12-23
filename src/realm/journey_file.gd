@@ -1,6 +1,7 @@
 extends RefCounted
 ## v3 documents are shared by native files, browser slots and account backups.
 const DB=preload("res://src/realm/db.gd")
+const Together=preload("res://src/realm/together.gd")
 const MAX_BYTES=262144
 const ROOMS=["village","home","bakery","smithy","observatory","inn","potions","market","hall","bedroom"]
 
@@ -24,7 +25,7 @@ static func counted(d,allow_completed:=false)->bool:
 		if not number(d[k]):return false
 	return true
 static func sister(h)->bool:
-	if not h is Dictionary or not whole(h.get("lv"),40) or h.lv<1:return false
+	if not h is Dictionary or not whole(h.get("lv"),DB.MAX_LV) or h.lv<1:return false
 	for key in ["xp","hp","mp","pts"]:
 		if not whole(h.get(key)):return false
 	if not h.get("eq") is Array or h.eq.size()!=6:return false
@@ -39,6 +40,9 @@ static func sister(h)->bool:
 	if h.has("mas"):                     # what powers specialise in came with the third book
 		if not h.mas is Dictionary:return false
 		for key in h.mas:if not key is String or not key.is_valid_int() or not whole(int(key),DB.CROWN) or not DB.MASTERY.has(h.mas[key]):return false
+	if h.has("use"):                     # how often each power was practiced came with the fourth book
+		if not h.use is Dictionary:return false
+		for key in h.use:if not key is String or not key.is_valid_int() or not whole(int(key),DB.CROWN) or not whole(h.use[key],99):return false
 	for a in DB.ACC:
 		var item=h.acc.get(a,"")          # the place for a weapon stone came later
 		if not item is String or (item!="" and (not DB.ITEM.has(item) or DB.ITEM[item][2]!=a)):return false
@@ -56,16 +60,25 @@ static func grow(d:Dictionary)->Dictionary:
 		for i in range(3,DB.HEROES):d.party.append(DB.hero(i))
 		d["joined"]=[0,1,2]
 		d["team"]=[0,1,2]
-	for h in d.party:for a in DB.ACC:if not h.acc.has(a):h.acc[a]=""
+	while d.party.size()<DB.HEROES:d.party.append(DB.hero(d.party.size()))          # those who came later wait for their story
+	for h in d.party:
+		for a in DB.ACC:if not h.acc.has(a):h.acc[a]=""
+		if not h.sk.has("0"):h.sk["0"]=1
+		if not h.has("use"):             # whoever learned before there was practice has had plenty of it
+			h["use"]={}
+			for k in h.sk:if int(h.lv)>1:h.use[k]=DB.PRACTICE[3]
+	Together.remember(d)
 	return d
 static func valid(d)->bool:
 	if not d is Dictionary or d.get("v")!=3 or not d.has("at"):return false
 	# A new v3 journey starts at the bedroom spawn, before the first step.
 	if not (d.get("map")=="bedroom" and d.at==null) and not position_ok(d.get("map"),d.at):return false
-	if not whole(d.get("lead"),6) or not whole(d.get("seals"),9) or not whole(d.get("coins")) or not whole(d.get("fights")):return false
+	if not whole(d.get("lead"),DB.HEROES-1) or not whole(d.get("seals"),9) or not whole(d.get("coins")) or not whole(d.get("fights")):return false
 	if not number(d.get("time")) or not number(d.get("bond"),1.0) or not number(d.get("saved",0),1.0e10):return false
 	if not whole(d.get("song",0),19) or not number(d.get("sky_time",0)) or not d.get("track_song",false) is bool:return false
-	if not d.get("party") is Array or not d.party.size() in [3,DB.HEROES]:return false
+	if not d.get("party") is Array or not d.party.size() in [3,7,DB.HEROES]:return false
+	if d.has("joined") and d.joined is Array and d.party.size()>3 and d.joined.any(func(i):return whole(i) and i>=d.party.size()):return false
+	for k in ["pals","duo"]:if d.has(k) and not counted(d[k]):return false
 	if d.party.size()==3 and d.lead>2 or d.party.size()!=3 and not company(d):return false
 	for h in d.party:
 		if not sister(h):return false

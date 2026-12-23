@@ -255,10 +255,10 @@ if __name__ == "__main__":
         d.ellipse((170, 92, 188, 104), fill=light + (255,))
         edge(drop, 8).resize((160, 160), Image.LANCZOS).save(f"{L}d{51 + i}.webp", quality=93)
     # the shadow's photograph for the notebook
-    bg = Image.new("RGBA", Image.open(f"{OUT}/art/paper/face_7.png").size, (190, 176, 222, 255))
+    bg = Image.new("RGBA", Image.open(f"{OUT}/art/paper/face_97.png").size, (190, 176, 222, 255))
     sh = Image.open(f"{R}npc/shade.webp").convert("RGBA")
     sh = sh.crop(sh.getbbox())
     k = bg.width * .92 / sh.width
     sh = sh.resize((round(sh.width * k), round(sh.height * k)), Image.LANCZOS)
     bg.alpha_composite(sh, ((bg.width - sh.width) // 2, max(0, (bg.height - sh.height) // 2 + 6)) if sh.height < bg.height else ((bg.width - sh.width) // 2, 10))
-    bg.convert("RGB").save(f"{OUT}/art/paper/face_8.png")
+    bg.convert("RGB").save(f"{OUT}/art/paper/face_98.png")

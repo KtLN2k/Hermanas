@@ -134,7 +134,7 @@ func bump(size:int)->int:
 	if exact or not g.small or size>=22 or absf(base.x.x)>1.15:return size
 	return ceili(size+(22-size)*.55)
 var models=[]
-var seen_at=[-1.0,-1.0,-1.0,-1.0,-1.0,-1.0,-1.0]
+var seen_at=range(DB.HEROES).map(func(_i):return -1.0)
 # Reuse three jointed rigs. Their draw order here matters: the speaking sister
 # stands in front of the other two, behind the text box.
 func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
@@ -173,7 +173,7 @@ func painted(i:int,foot:Vector2,size:float,view:int,tint:=Color.WHITE,joy:=false
 	rest()
 var board=false            # true for the sheet of pinned pieces, which only paints when told
 func _ready():
-	for i in (0 if board else 7):
+	for i in (0 if board else DB.HEROES):
 		var d=Doll.new()
 		d.hide()
 		d.lively=false
@@ -440,18 +440,19 @@ func round_pic(im:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 		uvs.append(uv.get_center()+d*uv.size*.5)
 	draw_colored_polygon(pts,tint,uvs,im)
 ## The picture of a hero, cut from the same sheet of paper as all the others.
-const PAPER=["#bcd6f2","#f6c6da","#c9e6c0","#c3cdf0","#f7c9ad","#c4e4f3","#bfe6da","#d9d3e6","#c9bce8"]
-const WASHI=["#7fb2e6","#f08fb4","#92c97c","#7f97ea","#ff9a63","#7fcdf0","#5fcdb4","#a7a0bd","#8b74c4"]
+const PAPER=["#bcd6f2","#f6c6da","#c9e6c0","#c3cdf0","#f7c9ad","#c4e4f3","#bfe6da"]+DB.More.PAPER+["#d9d3e6","#c9bce8"]          # the last two are Dudido and Laila as tellers
+const WASHI=["#7fb2e6","#f08fb4","#92c97c","#7f97ea","#ff9a63","#7fcdf0","#5fcdb4"]+DB.More.WASHI+["#a7a0bd","#8b74c4"]
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
 	var im=K.pic("res://art/paper/face_%d.png"%who)
-	if who in [3,4,5,6]:
+	var own=who if who<DB.HEROES else DB.HEROES+who-97
+	if who>2 and who<DB.HEROES:
 		var n=DB.look(g.S.party[who])
 		if n>0:im=K.pic("res://art/paper/face_%d_%d.png"%[who,n])
 	var q=square(at,rad*2.0)
 	sheet(q.grow(5 if rad>20 else 3),Color.WHITE if not grey else Color("#e6dfd4"),3,7 if on else 4)
-	draw_rect(q,Color(PAPER[who]).darkened(.25 if grey else 0.0))
+	draw_rect(q,Color(PAPER[own]).darkened(.25 if grey else 0.0))
 	tex(im,q,Color(.62,.6,.66) if grey else Color.WHITE)
-	tape(Vector2(at.x,q.position.y-4),rad*.9,-.09+.05*(who%4),Color(WASHI[who]) if not on else Color("#f4b73f"),maxf(7,rad*.3))
+	tape(Vector2(at.x,q.position.y-4),rad*.9,-.09+.05*(who%4),Color(WASHI[own]) if not on else Color("#f4b73f"),maxf(7,rad*.3))
 	if on:draw_rect(q.grow(5 if rad>20 else 3),Color("#f4b73f"),false,3)
 func bar(r:Rect2,part:float,col:Color,text:="",ghost:=-1.0):
 	part=clampf(part,0,1)
@@ -539,6 +540,32 @@ func power_card(c:Vector2,path:String,name_:String,w:float,ok:=true,turn:=0.0,li
 		else:for i in mini(2,rows.size()):say(rows[i],c+Vector2(0,h*.5-w*.27+i*w*.165).rotated(turn),size-2,PALE if ok else SOFT,0,w-6)
 		exact=as_is
 	if cost!="":badge(c+Vector2(w*.40,-h*.44).rotated(turn),cost,w*.24,Color("#d3e6fb"))
+	night=was
+## A card that belongs to two or three: their photographs side by side, and the name below.
+func pair_card(c:Vector2,who:Array,name_:String,w:float,ok:=true,turn:=0.0,lift:=5.0,cost:=""):
+	var h=w*1.12
+	sheet(Rect2(c-Vector2(w,h)*.5,Vector2(w,h)),CREAM if ok else Color("#e3d8c6"),int(w*.08),lift,turn)
+	turned(c,turn)
+	draw_style_box(style(Color.TRANSPARENT,Color("#f08fb4") if ok else Color("#cbb9a6"),2,int(w*.06)),Rect2(-Vector2(w,h)*.5+Vector2(3,3),Vector2(w-6,h-6)))
+	rest()
+	var n=who.size()
+	var s=w*[.62,.60,.47,.39,.32][mini(n,4)]*.92
+	for i in n:
+		var p=c+Vector2(((n-1)*.5-i)*s*.92,(-h*.13 if name_!="" else 0.0)+(3 if i%2==1 else -3)*w/100).rotated(turn)
+		var im=K.pic("res://art/paper/face_%d.png"%int(who[i]))
+		if int(who[i])>2 and DB.look(g.S.party[int(who[i])])>0:im=K.pic("res://art/paper/face_%d_%d.png"%[int(who[i]),DB.look(g.S.party[int(who[i])])])
+		sheet(square(p,s+5),Color.WHITE,3,2,turn+(.05 if i%2 else -.05))
+		tex(im,square(p,s),Color.WHITE if ok else Color(.62,.6,.7))
+	var was=night
+	night=false
+	var size=int(w*.15)
+	var as_is=exact
+	exact=true
+	while size>9 and rows_of(name_,size,w-12).size()>2:size-=1
+	var rows=rows_of(name_,size,w-12)
+	for i in mini(2,rows.size()):say(rows[i],c+Vector2(0,h*.5-w*(.17 if rows.size()==1 else .235)+i*size*1.12).rotated(turn),size,PALE if ok else SOFT,0,w-8)
+	exact=as_is
+	if cost!="":badge(c+Vector2(w*.42,-h*.44).rotated(turn),cost,w*.2,Color("#d3e6fb"))
 	night=was
 func pin(p:Vector2,col:=Color("#ee5f7f")):
 	draw_circle(p+Vector2(2,3),7,Color(.1,.05,.12,.3))

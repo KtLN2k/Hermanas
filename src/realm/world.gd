@@ -106,7 +106,7 @@ func open(name:String,from:="",at=null):
 	target_foe=null
 	g.release_stick()
 	m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%name))
-	m.foes+=DB.MORE.get(name,[])+DB.MORE3.get(name,[])+(DB.MORE4.get(name,[]) if g.S.flags.has("end") else [])+(DB.MORE5.get(name,[]) if g.S.flags.has("tale:thread0") else [])
+	m.foes+=DB.MORE.get(name,[])+DB.MORE3.get(name,[])+(DB.MORE4.get(name,[]) if g.S.flags.has("end") else [])+(DB.MORE5.get(name,[]) if g.S.flags.has("tale:thread0") else [])+(DB.Chain.MORE.get(name,[]) if g.S.flags.has("tale:chain0") else [])
 	chapter=[];elite=null;tales=[];tale_boss=null;dudu=null;night=null;night_image=null
 	spots=[];people=[];doorways=[];cat=null;foes=[];tall=[];lamps=[];levers=[];spikes=[];gate_cells=[];gate=null;boss=null;path=[];goal=null;near=null;focus=null;strike=-1;leap=-1;air=0;reveal=0
 	cols=int(m.w)/cell

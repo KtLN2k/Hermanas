@@ -167,7 +167,7 @@ func opening():
 	print("opening done  level %d  lost %d  coins %d"%[int(g.S.party[2].lv),lost,int(g.S.coins)])
 ## Every personal story that can be told now.
 func stories():
-	for turn in 160:
+	for turn in 340:
 		var keys=Tales.TALES.keys().filter(func(k):return Tales.state(g,k)==1 or Tales.ready(g,k))
 		if keys.is_empty():return
 		var key=keys[0]
@@ -288,7 +288,10 @@ func run():
 	check(g.stats(1).atk>atk and int(g.S.gear[-1][1])==0,"wearing new daggers")
 	g.learn(0,3)
 	check(g.rank(0,3)==0,"a power opens only at its level")
-	g.S.party[0].lv=3
+	g.S.party[0].lv=DB.NEED_LV[1]
+	g.learn(0,3)
+	check(g.rank(0,3)==0,"and after practice")
+	g.practice(0,0,DB.REVEAL)
 	g.learn(0,3)
 	check(g.rank(0,3)==1,"learning a power")
 	# windows for saved journeys, and a step through every way of using them
@@ -316,7 +319,7 @@ func run():
 	check(not DB.quest_open("blanket",{"quests":{},"seals":9}) and DB.quest_open("blanket",{"quests":{"cat":-1},"seals":9}),"an errand waits for the one before it")
 	for k in DB.QUEST:
 		var q=DB.QUEST[k]
-		check(q.size()<11 or DB.QUEST.has(q[10]),"errand before "+k)
+		check(q.size()<11 or q[10]=="" or DB.QUEST.has(q[10]),"errand before "+k)
 		check(q[3]!="meet" or DB.MEET.has(k),"words for "+k)
 		for d in q[7]:check(DB.ITEM.has(d),"gift of "+k)
 	for k in DB.PIN:check(DB.REGION_NAME.has(k),"the map knows the name of "+k)
@@ -455,7 +458,7 @@ func run():
 		var pals=g.joined().filter(func(i):return i>1)
 		if pals.size()>1:g.set_team([0,1,pals[t%pals.size()],pals[(t+1)%pals.size()]])
 	check(int(g.S.seals)==9,"nine seals")
-	check(g.joined().size()==7,"all seven are together: %s"%[g.joined()])
+	check(g.joined().size()==DB.HEROES,"all thirteen are together: %s"%[g.joined()])
 	for k in Tales.TALES:check(Tales.state(g,k)==2,"the story %s is told"%k)
 	# the tower, as far as the company of the end of the story can climb it
 	const Tower=preload("res://src/realm/tower.gd")

@@ -2,20 +2,22 @@ extends RefCounted
 ## Everything the kingdom knows: sisters, powers, gear, goods, creatures, errands and story.
 const A="res://art/realm/"
 # Heroes 0-2 are the sisters. 3-6 are friends met on the way: each fights in the style of one of the sisters.
-const HEROES=7
-const STYLE=[0,1,2,1,0,0,0]                 # 0 casts, 1 runs in, 2 shoots
-const MALE=[false,false,false,true,false,true,false]
-const FINISH=["light","shadow","nature","wind","fire","ice","rose"]
-const SIS=["אביגיל","ארבל","אביה","איתן","שלהבת","שלגון","הילה"]
-const JOB=["קוסמת הכוכבים","צללית הוורדים","קשתית היער","אביר השבועה","קוסמת האש","קוסם הקרח","כוהנת השיר"]
-const TINT=["#6fb8ff","#ff7fb8","#8fe07a","#7f97ea","#ff8a4c","#7fcdf0","#5fcdb4"]
+const More=preload("res://src/realm/friends.gd")         # heroes 7-12 and what came with them
+const Chain=preload("res://src/realm/chain_book.gd")     # creatures 68-77 and keepers 14-18
+const HEROES=13
+const STYLE=[0,1,2,1,0,0,0]+More.STYLE                 # 0 casts, 1 runs in, 2 shoots
+const MALE=[false,false,false,true,false,true,false]+More.MALE
+const FINISH=["light","shadow","nature","wind","fire","ice","rose"]+More.FINISH
+const SIS=["אביגיל","ארבל","אביה","איתן","שלהבת","שלגון","הילה"]+More.NAME
+const JOB=["קוסמת הכוכבים","צללית הוורדים","קשתית היער","אביר השבועה","קוסמת האש","קוסם הקרח","כוהנת השיר"]+More.JOB
+const TINT=["#6fb8ff","#ff7fb8","#8fe07a","#7f97ea","#ff8a4c","#7fcdf0","#5fcdb4"]+More.TINT
 const TIER=[0,7,2,5,6,3,4,1,8,9]            # order in which the ten outfits appear
 const SET_NAME=["כוכב הספיר","כנף האש","נצר היער","סהר הלילה","שלג הפסגות","שמש המדבר","פנינת הים","פריחת השקד","לב הדרקון","שחר הרקיע"]
 ## What a whole outfit of six gives on top of its ten percent.
 const SET_PERK=[{"mpregen":3},{"atk":12},{"luck":.12},{"crit":.05},{"def":12},{"coins":.2},{"mpregen":5},{"hpregen":.03},{"atk":26},{"dodge":.08}]
 const SET_WORDS=["3 מאנה בכל תור","כוח +12","12% יותר שלל","פגיעה מדויקת +5%","הגנה +12","20% יותר מטבעות","5 מאנה בכל תור","3% חיים בכל תור","כוח +26","8% התחמקות"]
 const SLOT_NAME=["כתר","בגד","מכנסיים","כפפות","מגפיים","נשק"]
-const WEAPON=["מטה","פגיונות","קשת","חרב","שרביט להבה","שרביט כפור","מטה השיר"]
+const WEAPON=["מטה","פגיונות","קשת","חרב","שרביט להבה","שרביט כפור","מטה השיר"]+More.WEAPON
 const RARITY=["#cfd8ea","#cfd8ea","#8fe07a","#8fe07a","#6fb8ff","#6fb8ff","#c79bff","#c79bff","#ffb54a","#ff8a5c"]
 const RARITY_NAME=["פשוט","פשוט","מיוחד","מיוחד","נדיר","נדיר","אגדי","אגדי","מלכותי","שמימי"]
 const REGION=["grove","garden","desert","coast","lanterns","peaks","ember","mines","temple"]
@@ -50,8 +52,8 @@ const CROWD=[[1.0,1.0],[.40,.52],[.72,.84],[1.0,1.0],[1.22,1.15]]
 ## A hero as she is before the journey begins.
 static func hero(i:int)->Dictionary:
 	var sk={}
-	for k in START_SKILL[i]:sk[str(k)]=1
-	return {"lv":1,"xp":0,"hp":1,"mp":1,"pts":1,"sk":sk,"eq":[[-1,0],[-1,0],[-1,0],[-1,0],[-1,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":"","gem":""}}
+	sk["0"]=1
+	return {"lv":1,"xp":0,"hp":1,"mp":1,"pts":0,"sk":sk,"use":{},"eq":[[-1,0],[-1,0],[-1,0],[-1,0],[-1,0],[0,0]],"acc":{"ring":"","neck":"","ear":"","charm":"","gem":""}}
 ## The word that fits the one it is said about.
 static func word(who:int,she:String,he:String)->String:return he if MALE[who] else she
 ## Friends change clothes three times on the way: which of their pictures fits the armour they wear.
@@ -132,16 +134,19 @@ const SKILL=[[
  ["בית שני","מנקה רעל, כוויה וכישוף מכל הצוות.","aid",12,0,"party",{"clean":1,"regen":2},"aura","rose"],["קצב","כולם זזים מהר יותר.","aid",12,0,"party",{"haste":3},"aura","wind"],["שיר ערש","היצור נרדם באמצע הכעס.","hit",12,.6,"one",{"sleep":1},"at","rose"],
  ["הד","הצליל חוזר פעמיים.","hit",10,.72,"one",{"hits":2},"shot","rose"],["מגן הצלילים","קיר של תווים סביב הצוות.","aid",19,.24,"party",{"shield":1},"dome","rose"],["מנה של אומץ","מחזיר מאנה לכולם.","aid",7,18,"party",{"mana":1},"aura","light"],
  ["אקורד","כל המיתרים בבת אחת.","hit",20,1.45,"all",{"weak":2},"burst","rose"],["לחן השמש","ריפוי גדול וכוח לחבר אחד.","aid",20,.7,"ally",{"heal":1,"might":3},"aura","light"],["המנון החברים","כולם שרים, וגם מי שמזייף.","hit",40,2.2,"all",{"bless":.3},"grandburst","light"],
- ["השיר שכולם זוכרים","מי שנח קם לשיר, וכולם זזים מהר.","aid",50,.6,"party",{"wake":1,"heal":1,"haste":4,"regen":3},"dome","rose"]]]
+ ["השיר שכולם זוכרים","מי שנח קם לשיר, וכולם זזים מהר.","aid",50,.6,"party",{"wake":1,"heal":1,"haste":4,"regen":3},"dome","rose"]]]+More.SKILL
 
 const BRANCH=[[["כוכב",[0,3,10,11]],["מגן",[1,5,9,7]],["חותם",[6,2,4,8]]],[["להב",[0,3,5,11]],["צל",[2,6,10,8]],["רוח",[1,4,7,9]]],[["חץ",[0,2,6,11]],["יער",[3,7,10,1]],["עין",[5,4,9,8]]],
- [["להב",[0,6,8,11]],["מגן",[1,4,3,9]],["נדר",[7,2,5,10]]],[["להבה",[0,2,4,11]],["גחלת",[1,6,5,10]],["אח",[3,8,7,9]]],[["כפור",[0,3,7,11]],["שלג",[2,4,9,10]],["איגלו",[1,6,5,8]]],[["ריפוי",[1,3,2,10]],["צליל",[0,6,5,9]],["מקהלה",[4,8,7,11]]]]
-const NEED_LV=[1,3,6,10]
+ [["להב",[0,6,8,11]],["מגן",[1,4,3,9]],["נדר",[7,2,5,10]]],[["להבה",[0,2,4,11]],["גחלת",[1,6,5,10]],["אח",[3,8,7,9]]],[["כפור",[0,3,7,11]],["שלג",[2,4,9,10]],["איגלו",[1,6,5,8]]],[["ריפוי",[1,3,2,10]],["צליל",[0,6,5,9]],["מקהלה",[4,8,7,11]]]]+More.BRANCH
+const NEED_LV=[1,4,9,15]
 const MAX_RANK=3
-const START_SKILL=[[0,1],[0,2],[0,3],[0,1],[0,1],[0,1],[0,1]]
+## Everyone sets out with one small power. The rest is hidden until the one before it has been practiced.
+const REVEAL=4                              # how many times a power is used before the next one in its branch shows itself
+const PRACTICE=[0,0,6,16]                   # how many times it is used before its second and its third rank
 ## The crowning power of each hero stands above the three branches: it opens once a branch is finished.
 const CROWN=12
-const CROWN_LV=18
+const CROWN_LV=22
+const MAX_LV=50
 ## What a power of the highest rank can specialise in. It costs two points, and can be changed for one.
 const MASTERY={"pow":["עוצמה","הכוח חזק יותר ב־25%"],"sav":["חיסכון","עולה 40% פחות מאנה"],"ech":["הד","30% סיכוי לתור נוסף מיד"]}
 static func strength(who:int,k:int,rank:int)->float:return SKILL[who][k][4]*(1.0+.15*(rank-1))
@@ -153,7 +158,7 @@ const BASE=[{"hp":[92,14],"mp":[60,6],"atk":[13.5,2.6],"def":[6,1.3],"spd":[10,.
  {"hp":[128,19],"mp":[36,3.6],"atk":[14,2.62],"def":[9,1.8],"spd":[9.5,.28],"crit":[.06,0]},
  {"hp":[86,13],"mp":[58,6],"atk":[15,2.85],"def":[5.5,1.2],"spd":[11,.32],"crit":[.08,0]},
  {"hp":[92,14],"mp":[60,6],"atk":[13.8,2.62],"def":[6.5,1.35],"spd":[10.5,.32],"crit":[.07,0]},
- {"hp":[96,14.5],"mp":[66,6.5],"atk":[12.4,2.4],"def":[6.5,1.4],"spd":[11.5,.34],"crit":[.05,0]}]
+ {"hp":[96,14.5],"mp":[66,6.5],"atk":[12.4,2.4],"def":[6.5,1.4],"spd":[11.5,.34],"crit":[.05,0]}]+More.BASE
 static func xp_need(lv:int)->int:return int(38+26*lv+6.5*lv*lv)
 const STAT_NAME={"hp":"חיים","mp":"מאנה","atk":"כוח","def":"הגנה","spd":"מהירות","crit":"פגיעה מדויקת"}
 const STAT_TINT={"hp":"#ff7a86","mp":"#6fb8ff","atk":"#ffb54a","def":"#9fc4e8","spd":"#9be57c","crit":"#ff9fd0"}
@@ -172,7 +177,8 @@ static func gear_price(slot:int,set_:int,up:=0)->int:
 	var t=tier_of(set_)
 	return int(roundf((45+62*t+7*t*t)*[1.0,1.3,1.0,.8,.8,1.6][slot]*(1+.35*up)/5)*5)
 static func gear_name(who:int,slot:int,set_:int)->String:return "ללא "+SLOT_NAME[slot] if set_<0 else (WEAPON[who] if slot==5 else SLOT_NAME[slot])+" "+SET_NAME[set_]
-static func gear_icon(who:int,slot:int,set_:int)->String:return "" if set_<0 else A+"gear/%d_%d_%d.webp"%[who,set_,slot]
+## The newer friends wear the same pieces as one of the sisters, and have weapons of their own.
+static func gear_icon(who:int,slot:int,set_:int)->String:return "" if set_<0 else A+"gear/%d_%d_%d.webp"%[who if who<7 or slot==5 else More.BODY[who-7],set_,slot]
 static func upgrade_cost(set_:int,up:int)->Dictionary:
 	var t=tier_of(set_)
 	return {"coins":int((30+34*t)*(up+1)),"ore":1+up/2+t/3,"iron":1+up,"feathers":maxi(0,up-2) if t>=3 else 0}
@@ -188,7 +194,8 @@ static func rewards(tier:float,seals:int,boss:bool,count:int)->Dictionary:
 
 # ------------------------------------------------------------------ goods
 # id: [name, words, kind, price, {effects}]
-const ITEM={
+static var ITEM:Dictionary=GOODS.merged(More.ITEM)
+const GOODS={
 "b0":["שיקוי חיים","מחזיר 40% מהחיים לאחות אחת.","use",30,{"heal":.4,"flat":40}],"b1":["שיקוי מאנה","מחזיר 45% מהמאנה לאחות אחת.","use",36,{"mana":.45,"flat":15}],
 "b2":["נוגדן","מנקה רעל, עייפות וכישוף.","use",22,{"clean":1}],"b3":["סם פלא","ממלא חיים ומאנה לשלוש האחיות.","use",210,{"heal":1.0,"mana":1.0,"party":1}],
 "b4":["דבש","מרפא מעט בכל תור.","use",28,{"heal":.15,"regen":4}],"b5":["שיקוי תקומה","מעיר אחות שנחה ונותן לה חצי מהחיים.","use",95,{"revive":.5}],
@@ -229,13 +236,18 @@ static func battle_only(id:String)->bool:
 	var e=ITEM[id][4]
 	return e.has("delay") or e.has("boom") or e.has("shield")
 ## What a shop pays. Things made by hand sell for less than what went into them.
-static func sell_price(id:String)->int:return maxi(1,int(ITEM[id][3]*(.6 if ITEM[id][2]=="mat" else .2 if id.begins_with("d") else .4)))
+static func sell_price(id:String)->int:return maxi(1,int(ITEM[id][3]*(.6 if ITEM[id][2]=="mat" else .2 if id[0] in ["d","e"] else .4)))
 static func item_icon(id:String)->String:return A+"loot/"+id+".webp"
 static func item_tint(id:String)->Color:
 	var p=ITEM[id][3]
 	return Color("#cfd8ea" if p<60 else "#8fe07a" if p<200 else "#6fb8ff" if p<450 else "#c79bff" if p<850 else "#ffb54a")
 # shops: [title, greeting, kinds of wares, who pays for what]
-const SHOP={
+static var SHOP:Dictionary=stock(WARES)
+static func stock(from:Dictionary)->Dictionary:
+	var out=from.duplicate(true)
+	for k in More.SHOP:out[k][2]=out[k][2]+More.SHOP[k]
+	return out
+const WARES={
 "food":["מאפיית החלות","ריח של חלה? זה התנור שלי. קחו משהו לדרך!",["b16","b15","b14","b4","b13","b12"],1],
 "potion":["בית המרקחת","כל שיקוי כאן מבושל לאט ובאהבה.",["b0","b1","b2","b4","b5","b22","b3","b29","d13","d12"],12],
 "smith":["נפחיית הגחלת","כל שני כוכבי חישול בנשק עוזרים לחדור עוד שכבה בשריון השומרים.",[],2],
@@ -273,7 +285,7 @@ const FOE=[
 	# The fifth family (tools/paper/book_three.py): sewn together from scraps. They come with the third book.
 	["חרפושית הכפתורים","fire","nature",1,"כפתור עף","mark",["d60","b11"],"stomp","ward"],["הנחש המסורג","fire","ice",11,"לולאה הפוכה","slow",["d60","b27"],"fly","twin"],["שועל הצמר","ice","wind",9,"זינוק רך","sleep",["d60","b26"],"hop","twin"],["אייל התחרה","fire","light",10,"קרני סיכות","mark",["d60","b27"],"hop","mend"],
 	["הצב עם הכרית","wind","ice",3,"מכת כרית","sleep",["d60","b25"],"stomp","ward"],["אריה הפומפונים","shadow","rose",6,"שאגה עטופה","weak",["d60","b28"],"stomp","rage"],["ריר הטלאים","light","shadow",5,"התזת חוטים","slow",["d60","b4"],"hop","mend"],["פטריון התפרים","ice","rose",2,"ענן אבק בד","poison",["d60","b29"],"hop","ward"],
-	["קקטוס כרית הסיכות","rose","fire",1,"מטר סיכות","mark",["d60","b25"],"hop","twin"],["הגולם של השמיכות","nature","shadow",10,"נפילת ערמה","stun",["d60","b10"],"stomp","rage"]]
+	["קקטוס כרית הסיכות","rose","fire",1,"מטר סיכות","mark",["d60","b25"],"hop","twin"],["הגולם של השמיכות","nature","shadow",10,"נפילת ערמה","stun",["d60","b10"],"stomp","rage"]]+Chain.FOE
 # more packs in the open, on top of the ones in data/maps: [creature, x, y, how many]
 const MORE={
 "grove":[[16,1170,610,2],[30,1550,1690,1],[13,2050,930,1],[16,690,1210,2]],"garden":[[20,1570,1290,2],[27,1190,370,2],[30,1170,1830,2],[16,2790,1610,2]],
@@ -304,14 +316,17 @@ const BOSS=[
 ["אביר החיפושיות","nature","ice",[1,6],["קרן האביר","מחץ שריון"],"weak"],["עוף החול","ice","light",[8,3],["צלילת אש","נשיפת להבה"],"burn"],["לווייתן האלמוגים","nature","ice",[5,0],["גל ענק","סילון ים"],"slow"],
 ["מלכת הקרח","rose","ice",[7,4],["גן נטיפים","נשיקת כפור"],"slow"],["סבא רימון","ice","nature",[10,2],["שורשים ערים","מטר רימונים"],"poison"],["אריה הזמן","shadow","light",[11,6],["עצירת הזמן","שאגת הנצח"],"stun"],
 # Printed on the wrong page and sewn there: the keepers of the third book, and she who sews.
-["הלווייתן הטלוא","nature","ice",[5,11],["סילון כפתורים","גל של בד"],"slow"],["עוף הטלאים","ice","light",[3,8],["נוצת סיכה","סופת טלאים"],"burn"],["מלכת התפרים","fire","ice",[7,9],["תפר כפול","קשר של כפור"],"slow"],["האריה עם המפתח התפור","shadow","light",[11,6],["מהר מדי","שאגה בלי סוף"],"stun"],["הכורכת","wind","rose",[1,9],["שמונה מחטים","לתפור הכול"],"weak"]]
+["הלווייתן הטלוא","nature","ice",[5,11],["סילון כפתורים","גל של בד"],"slow"],["עוף הטלאים","ice","light",[3,8],["נוצת סיכה","סופת טלאים"],"burn"],["מלכת התפרים","fire","ice",[7,9],["תפר כפול","קשר של כפור"],"slow"],["האריה עם המפתח התפור","shadow","light",[11,6],["מהר מדי","שאגה בלי סוף"],"stun"],["הכורכת","wind","rose",[1,9],["שמונה מחטים","לתפור הכול"],"weak"]]+Chain.BOSS
 ## What makes each keeper different. Nobody has a trait on the Story level. [name, what to do about it]
-const TRAIT={"roots":["שורשים שותים","מתרפא בכל תור שבו לא נפגע מהחולשה שלו."],"brood":["קריאה לעזרה","באמצע הקרב מגיעים עוזרים. עד שהם נרגעים, רוב הפגיעות נבלמות."],"echo":["הד","אותו יסוד פעמיים ברצף פוגע הרבה פחות. כדאי לגוון."],
+static var TRAIT:Dictionary=HABIT.merged(Chain.TRAIT)
+const HABIT={"roots":["שורשים שותים","מתרפא בכל תור שבו לא נפגע מהחולשה שלו."],"brood":["קריאה לעזרה","באמצע הקרב מגיעים עוזרים. עד שהם נרגעים, רוב הפגיעות נבלמות."],"echo":["הד","אותו יסוד פעמיים ברצף פוגע הרבה פחות. כדאי לגוון."],
 "tide":["גאות ושפל","בגאות קשה לפגוע בו, ובשפל הוא חשוף. שמרו את הכוח הגדול לשפל."],"lock":["שכחה","מדי פעם ננעל לכל אחד הכוח האחרון שבו השתמש."],"shell":["שריון קרח","פעמיים בקרב עולה שריון של קרח. החולשה שוברת אותו פי שניים מהר."],"rebirth":["תחייה","קם מהאפר פעם אחת. שמרו כוחות לסיבוב השני."],
 "counter":["פגיעה נגדית","תקיפה בלי תזמון חוזרת אל מי שתקף."],"double":["זמן כפול","בכל תור שלישי הוא פועל פעמיים. כדאי להיות עם מגן."],"shift":["חולשה מתחלפת","החולשה משתנה כל שני תורות. עיניים על הסימן."],"thread":["חוט קושר","שניים נקשרים, ומי שנפגע מכאיב גם לשני. הגנה או פגיעה מושלמת חותכות את החוט."]}
-const BOSS_TRAIT=[["echo"],["lock"],["brood"],["counter"],["rebirth"],["tide"],["shell"],["roots"],["double"],["shift"],["rebirth","brood"],["thread","shell"],["double","lock"],["shift","thread","lock","brood"]]
-const BULK={10:.74,11:.95,12:.78,13:1.45}
-const BROOD={2:[11,11],10:[58,60],13:[64,65]}
+const BOSS_TRAIT=[["echo"],["lock"],["brood"],["counter"],["rebirth"],["tide"],["shell"],["roots"],["double"],["shift"],["rebirth","brood"],["thread","shell"],["double","lock"],["shift","thread","lock","brood"]]+Chain.BOSS_TRAIT
+static var BULK:Dictionary=HEAVY.merged(Chain.BULK)
+const HEAVY={10:.74,11:.95,12:.78,13:1.45}
+static var BROOD:Dictionary=HELP.merged(Chain.BROOD)
+const HELP={2:[11,11],10:[58,60],13:[64,65]}
 ## Now and then a pack has a captain with a golden ribbon: stronger, with a habit of its own, and worth it.
 const CAPTAIN=["זריזות","עור עבה","זעם","ריפוי"]
 const BOSS_OF={"grove":7,"garden":2,"desert":0,"coast":5,"lanterns":1,"peaks":6,"ember":4,"mines":3,"temple":8}
@@ -325,7 +340,8 @@ const WORDS=[["אבא","atk",4,"כוח +4"],["דג","mp",12,"מאנה +12"],["ב
 
 # ------------------------------------------------------------------ errands
 # id:[giver, title, words, kind, what, how many, coins, gifts, seals needed, thanks]
-const QUEST={
+static var QUEST:Dictionary=ERRAND.merged(Chain.QUEST)
+const ERRAND={
 "cat":[16,"איפה ג׳ינג׳י?","החתול שלי, ג׳ינג׳י, רדף אחרי פרפר לחורש הרימונים ולא חזר. הוא בורח ממי שרץ אליו… אם תתקרבו לאט, הוא יבוא.","pet","grove",1,80,{"b14":2,"b1":2},0,"ג׳ינג׳י! איזה מתוק אתה… תודה, בנות. הנה משהו חם לדרך."],
 "slime":[6,"ריר ליד השער","רירים נדבקו לשביל בחורש. הרגיעו ארבעה מהם.","foe",0,4,70,{"b0":3},0,"השביל נקי. גאווה לכפר!"],
 "shroom":[12,"נבגים לשיקוי","הפטריונים מפזרים נבגים. הרגיעו חמישה, והאוויר יתנקה.","foe",1,5,90,{"b1":3,"b2":2},0,"עכשיו אפשר לבשל בלי להתעטש."],
@@ -410,15 +426,15 @@ const MEET={"letter":[["npc/13","מכתב? בשבילי? …תגידו לשלי�
 ## An errand can be taken once its seals are held and the errand it continues is finished.
 static func quest_open(k:String,S:Dictionary)->bool:
 	var q=QUEST[k]
-	return not S.quests.has(k) and int(S.seals)>=int(q[8]) and (q.size()<12 or S.flags.has(q[11])) and (q.size()<11 or int(S.quests.get(q[10],0))==-1)
+	return not S.quests.has(k) and int(S.seals)>=int(q[8]) and (q.size()<12 or S.flags.has(q[11])) and (q.size()<11 or q[10]=="" or int(S.quests.get(q[10],0))==-1)
 static func portrait(s:String)->String:
 	if s in ["shade","nila"]:return A+"npc/shade.webp"
-	if s.length()==1:return "" if int(s)<3 else A+"friend/%s_0.webp"%s
+	if s.is_valid_int():return "" if int(s)<3 else A+"friend/%s_0.webp"%s
 	if s=="lily":return "res://art/star.webp"
 	if s=="dudido":return "res://art/dudu.webp"
 	return A+s+".webp"
 static func speaker(s:String)->String:
-	if s.length()==1:return SIS[int(s)]
+	if s.is_valid_int():return SIS[int(s)]
 	if s=="lily":return "לילי"
 	if s=="shade":return "הצל הקטן"
 	if s=="nila":return "לילה"

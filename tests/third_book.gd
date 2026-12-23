@@ -36,6 +36,7 @@ func grown(lv:int):
 		var h=g.S.party[i]
 		h.lv=lv
 		h.pts=lv+9
+		g.seasoned(i)
 		for b in DB.BRANCH[i]:for k in b[1]:if g.learn_block(i,k)=="":g.learn(i,k)
 		g.learn(i,DB.CROWN)
 		for slot in 6:h.eq[slot]=[DB.TIER[9],2]
@@ -121,7 +122,7 @@ func run():
 				if Tales.state(g,key)==2:break
 		check(Tales.state(g,key)==2,key+" is told")
 	check(Tales.second(g)=="","the third book is closed")
-	for i in Craft.NIGHT.size():check(Craft.night(g,i)>0,"talk by the fire %d"%i)
+	for i in Craft.White.NIGHT.size()+Sewn.NIGHT.size():check(Craft.night(g,i)>0,"talk by the fire %d"%i)
 	g.fight.sim=false
 	# keepers
 	var f=trial(0,2.0)

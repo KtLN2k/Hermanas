@@ -3,6 +3,7 @@ extends Node2D
 const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const Chimes=preload("res://src/realm/chimes.gd")
+const Together=preload("res://src/realm/together.gd")
 const DB=preload("res://src/realm/db.gd")
 const L=preload("res://src/realm/lang.gd")
 const FX=preload("res://src/realm/fx.gd")
@@ -112,7 +113,7 @@ func first_language()->String:
 func fresh()->Dictionary:
 	var party=[]
 	for i in DB.HEROES:party.append(DB.hero(i))
-	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"joined":[0,1,2],"team":[0,1,2],"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
+	return {"v":3,"sky_time":0.0,"lights":[],"song":0,"track_song":false,"map":"bedroom","at":null,"coins":120,"seals":0,"lead":0,"party":party,"joined":[0,1,2],"team":[0,1,2],"bag":{"b0":4,"b1":2,"b16":3},"gear":[],"flags":{},"quests":{},"letters":[],"words":[],"calm":{},"seen":{},"bond":0.0,"pals":{"0-1":3,"0-2":3,"1-2":3},"duo":{},"time":0.0,"portals":["village"],"fights":0,"kind":{},"fresh":[],"rest":null,"saved":0}
 ## A new journey: the youngest wakes up alone in the meadow, and has to find the others.
 func alone():
 	S=fresh()
@@ -991,6 +992,7 @@ func stats(i:int,trial:Dictionary={})->Dictionary:
 		if h.acc[a]!="":
 			var d=DB.ITEM[h.acc[a]][4]
 			for k in d:if o.has(k):o[k]+=d[k]
+			if d.has("twin") and paired(i,d.twin):for k in d.both:o[k]+=d.both[k]
 	o["gem"]=DB.ITEM[h.acc.gem][4] if h.acc.gem!="" else {}
 	for w in S.words:
 		var q=DB.WORDS[int(w)]
@@ -1004,6 +1006,10 @@ func stats(i:int,trial:Dictionary={})->Dictionary:
 	var m=1.0+o.allup+[0.0,.05,.1][o.set]+(.05 if S.flags.get("bless",0)>0 else 0.0)
 	for k in ["hp","mp","atk","def"]:o[k]=roundf(o[k]*m)
 	return o
+## Whether somebody else in the party wears the other half.
+func paired(i:int,other:String)->bool:
+	var list=team()
+	return i in list and list.any(func(j):return j!=i and S.party[j].acc[DB.ITEM[other][2]]==other)
 func heal_all():
 	for i in DB.HEROES:
 		var s=stats(i)
@@ -1017,7 +1023,7 @@ func fill_caps():
 func gain(h:Dictionary,xp:int)->int:
 	h.xp=int(h.xp)+xp
 	var up=0
-	while int(h.lv)<40 and int(h.xp)>=DB.xp_need(int(h.lv)):
+	while int(h.lv)<DB.MAX_LV and int(h.xp)>=DB.xp_need(int(h.lv)):
 		h.xp-=DB.xp_need(int(h.lv))
 		h.lv=int(h.lv)+1
 		h.pts=int(h.pts)+1
@@ -1037,17 +1043,54 @@ func sum(k:String)->float:
 	for i in team():o+=stats(i)[k]
 	return o
 func rank(i:int,k:int)->int:return int(S.party[i].sk.get(str(k),0))
+## How many times this power was used, or practiced by watching.
+func drilled(i:int,k:int)->int:return int(S.party[i].get("use",{}).get(str(k),0))
+## The power before this one in its branch, or -1.
+func before(i:int,k:int)->int:
+	for b in DB.BRANCH[i]:
+		var at=b[1].find(k)
+		if at>0:return b[1][at-1]
+	return -1
+## A power stays hidden until the one before it is known and has been practiced.
+func shown(i:int,k:int)->bool:
+	if rank(i,k)>0:return true
+	if k==DB.CROWN:return DB.BRANCH[i].any(func(b):return rank(i,b[1][3])>0)
+	var p=before(i,k)
+	return p<0 or rank(i,p)>0 and drilled(i,p)>=DB.REVEAL
+## One more use. The fourth uncovers what comes next in the branch.
+func practice(i:int,k:int,n:=1):
+	var h=S.party[i]
+	if not h.has("use"):h["use"]={}
+	var was=drilled(i,k)
+	if was>=99:return
+	h.use[str(k)]=mini(99,was+n)
+	if was<DB.REVEAL and was+n>=DB.REVEAL:
+		for b in DB.BRANCH[i]:
+			var at=b[1].find(k)
+			if at<0 or at>2 or rank(i,b[1][at+1])>0:continue
+			deed("reveal")
+			toast("%s: כוח נסתר התגלה!"%DB.SIS[i],"skill/%d_%d.webp"%[i,b[1][at+1]])
+## Everything practiced to the end: for the training grounds in tests/.
+func seasoned(i:int):for k in DB.CROWN+1:S.party[i].use[str(k)]=99
+## Those who rested watched the others, and tried it themselves behind a tree.
+func rehearse(i:int):
+	var known=S.party[i].sk.keys()
+	known.sort_custom(func(a,b):return drilled(i,int(a))<drilled(i,int(b)))
+	if known.size()>0:practice(i,int(known[0]))
 ## Why a power cannot be learned yet ("" when it can).
 func learn_block(i:int,k:int)->String:
 	var h=S.party[i]
-	if k==DB.CROWN and rank(i,k)<DB.MAX_RANK:
+	var now=rank(i,k)
+	if k==DB.CROWN and now<DB.MAX_RANK:
 		if not DB.BRANCH[i].any(func(b):return rank(i,b[1][3])>0):return "קודם צריך לסיים ענף שלם"
 		if int(h.lv)<DB.CROWN_LV:return "נפתח בדרגה %d"%DB.CROWN_LV
-	if rank(i,k)>=DB.MAX_RANK:return "הכוח בדרגה הגבוהה ביותר"
+	if now>=DB.MAX_RANK:return "הכוח בדרגה הגבוהה ביותר"
+	if now>0 and drilled(i,k)<DB.PRACTICE[now+1]:return "עוד קצת תרגול: %d מתוך %d"%[drilled(i,k),DB.PRACTICE[now+1]]
 	for b in DB.BRANCH[i]:
 		var at=b[1].find(k)
 		if at<0:continue
 		if at>0 and rank(i,b[1][at-1])==0:return "קודם צריך ללמוד: "+DB.SKILL[i][b[1][at-1]][0]
+		if at>0 and now==0 and drilled(i,b[1][at-1])<DB.REVEAL:return "מתגלה אחרי תרגול של %s: %d מתוך %d"%[DB.SKILL[i][b[1][at-1]][0],drilled(i,b[1][at-1]),DB.REVEAL]
 		if int(h.lv)<DB.NEED_LV[at]:return "נפתח בדרגה %d"%DB.NEED_LV[at]
 	if int(h.pts)<1:return "אין נקודות כוח פנויות"
 	return ""
@@ -1115,6 +1158,10 @@ func wear_acc(i:int,idn:String):
 	if old!="":add(old)
 	fill_caps()
 	sound("sfx_equip")
+	var t=DB.ITEM[idn][4].get("twin","")
+	if t!="" and paired(i,t):
+		deed("twin")
+		toast("שני החצאים נפגשו: %s ו%s"%[DB.ITEM[idn][0],DB.ITEM[t][0]],DB.item_icon(t))
 func unwear_acc(i:int,k:String):
 	if S.party[i].acc[k]=="":return
 	add(S.party[i].acc[k])
@@ -1129,6 +1176,21 @@ func use_item(idn:String,i:int)->bool:
 		spend(idn)
 		sound("sfx_magic")
 		toast("לכל אחד בחבורה נוספה נקודת כוח!",DB.item_icon(idn))
+		return true
+	if e.has("train"):
+		for j in joined():for k in S.party[j].sk.keys():practice(j,int(k),int(e.train))
+		spend(idn)
+		sound("sfx_magic")
+		toast("דודידו תרגל עם כולם. הוא צרוד.",DB.item_icon(idn))
+		return true
+	if e.has("pals"):
+		if team().size()<2:
+			toast("לפיקניק צריך לפחות שניים.",DB.item_icon(idn))
+			return false
+		spend(idn)
+		sound("sfx_heal")
+		toast("היה פיקניק. כולם שבעים, וקרובים יותר.",DB.item_icon(idn))
+		Together.grow(self,team(),int(e.pals))
 		return true
 	if e.has("home"):
 		if S.map=="village":

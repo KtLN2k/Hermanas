@@ -10,8 +10,13 @@ const Trail=preload("res://src/realm/trail.gd")
 const Book=preload("res://src/realm/tales_book.gd")
 const White=preload("res://src/realm/white_book.gd")
 const Sewn=preload("res://src/realm/thread_book.gd")
+const Friends=preload("res://src/realm/friends_book.gd")
+const Chain=preload("res://src/realm/chain_book.gd")
+const DUDU=97                     # who tells a story, besides the heroes: Dudido, and Laila as long as he only stood aside
+const NILA=98
 const Tower=preload("res://src/realm/tower.gd")
-static var TALES:Dictionary=Book.TALES.merged(White.TALES).merged(Sewn.TALES)       # new stories go at the end: S.flags.follow is a place in this list
+const Together=preload("res://src/realm/together.gd")
+static var TALES:Dictionary=Book.TALES.merged(White.TALES).merged(Sewn.TALES).merged(Friends.TALES).merged(Chain.TALES)       # new stories go at the end: S.flags.follow is a place in this list
 
 ## Something small to pick up, floating in its own light.
 class Keepsake extends Node2D:
@@ -116,7 +121,7 @@ static func ready(g,key:String)->bool:
 	if opening(g)>0 or state(g,key)>0 or int(g.S.seals)<int(t.need):return false
 	if t.has("after") and state(g,t.after)<2:return false
 	if t.has("ended") and not g.S.flags.has("end"):return false
-	return not t.who in [3,4,5,6] or t.has("join") or t.who in g.joined()
+	return t.who<3 or t.who>=DUDU or t.has("join") or t.who in g.joined()
 static func got(g,key:String,i:int)->bool:return g.S.flags.has("tale:%s:%d"%[key,i])
 static func count(g,key:String)->int:
 	var n=0
@@ -126,14 +131,14 @@ static func den_open(g,den:String)->bool:
 	if den=="meadow":return opening(g)==0
 	for key in TALES:if TALES[key].get("den","")==den:return state(g,key)>0
 	return false
-## The words of a story without those who have not joined.
-static func cast(g,rows:Array)->Array:return rows.filter(func(q):return not str(q[0]) in ["3","4","5","6"] or int(q[0]) in g.joined())
+## The words of a story without those who have not joined. Whoever tells it speaks in any case.
+static func cast(g,rows:Array,teller_:=-1)->Array:return rows.filter(func(q):return not str(q[0]).is_valid_int() or int(q[0])<3 or int(q[0])==teller_ or int(q[0]) in g.joined())
 ## A leader that waits in the open once the three things are found.
 static func waits(g,key:String)->bool:return TALES[key].has("boss") and not TALES[key].has("den") and state(g,key)==1 and count(g,key)==3
-## The chapter of the second or the third book that comes now, or "".
+## The chapter of the second, the third or the fourth book that comes now, or "".
 static func second(g)->String:
 	if not g.S.flags.has("end"):return ""
-	for key in White.TALES.keys()+Sewn.TALES.keys():if state(g,key)==1 or ready(g,key):return key
+	for key in White.TALES.keys()+Sewn.TALES.keys()+Chain.TALES.keys():if state(g,key)==1 or ready(g,key):return key
 	return ""
 static func hint(g,key:String)->String:
 	var t=TALES[key]
@@ -224,8 +229,8 @@ static func teller(w,who:int,at:Vector2):
 	var a=Actor.new()
 	a.setup("npc",6,.44)
 	a.walk=null
-	a.tex=K.pic("res://art/dudu.webp") if who==7 else K.pic("npc/shade.webp") if who==8 else K.pic("friend/%d_0.webp"%who)
-	if who>6:
+	a.tex=K.pic("res://art/dudu.webp") if who==DUDU else K.pic("npc/shade.webp") if who==NILA else K.pic("friend/%d_0.webp"%who)
+	if who>=DUDU:
 		a.scale_to=.30
 		a.gait="fly"
 	a.set_meta("roam",false)
@@ -265,7 +270,7 @@ static func visit(g,s):
 						g.toast(DB.GOAL[0],"loot/b20.webp"))))
 		"teller":
 			s.who.act("talk")
-			g.say(cast(g,TALES[s.key].open),func():
+			g.say(cast(g,TALES[s.key].open,int(TALES[s.key].who)),func():
 				g.S.flags["tale:"+s.key]=1
 				follow(g,s.key)
 				if TALES[s.key].has("den"):g.world.open_den(TALES[s.key].den)
@@ -283,17 +288,18 @@ static func visit(g,s):
 			g.sound("sfx_perfect")
 			refresh(g.world)
 			g.store()
-			var rows=[t.found[n]]
+			var rows=cast(g,[t.found[n]],int(t.who))
+			if rows.is_empty():rows=[["2",t.found[n][1]]]
 			if n<2:g.say(rows,func():g.toast(hint(g,s.key),t.items.pic))
 			elif t.has("boss"):g.say(rows,func():g.toast(hint(g,s.key),t.items.pic))
-			else:g.say(rows+cast(g,t.end),func():told(g,s.key))
+			else:g.say(rows+cast(g,t.end,int(t.who)),func():told(g,s.key))
 static func told(g,key:String):
 	var t=TALES[key]
 	g.S.flags["tale:"+key]=2
 	if followed(g)=="":follow(g,"")
 	g.S.bond=1.0
 	if t.has("dudu"):g.S.flags["dudu"]=mini(3,int(g.S.flags.get("dudu",0))+1)
-	if t.who<7:
+	if t.who<DUDU:
 		var h=g.S.party[t.who]
 		h.pts=int(h.pts)+2
 	else:for i in g.joined():g.S.party[i].pts=int(g.S.party[i].pts)+1
@@ -301,9 +307,11 @@ static func told(g,key:String):
 	g.store()
 	var d=t.get("gift",{}).duplicate()
 	d["b6"]=120+60*int(t.need)
-	g.gift(d,"דודידו למד משהו חדש!" if t.has("dudu") else "%s: שתי נקודות כוח"%DB.SIS[t.who] if t.who<7 else "נקודת כוח לכולם",[],func():
+	g.gift(d,"דודידו למד משהו חדש!" if t.has("dudu") else "%s: שתי נקודות כוח"%DB.SIS[t.who] if t.who<DUDU else "נקודת כוח לכולם",[],func():
 		if key=="white9":g.scr.open("drawing")
-		elif key=="thread8":g.scr.open("string"))
+		elif key=="thread8":g.scr.open("string")
+		elif key=="chain11":g.scr.open("chain")
+		elif t.has("join"):joins(g,int(t.join)))
 ## Fights that belong to a story end here instead of on the map.
 static func won(g,what:String):
 	match what:
@@ -317,7 +325,7 @@ static func won(g,what:String):
 		_:
 			var t=TALES[what]
 			if not t.has("den"):
-				g.say(cast(g,t.post),func():told(g,what))
+				g.say(cast(g,t.post,int(t.who)),func():told(g,what))
 				return
 			g.world.set_flag("den")
 			g.say(t.post.duplicate(),func():
@@ -325,11 +333,14 @@ static func won(g,what:String):
 				if followed(g)=="":follow(g,"")
 				refresh(g.world)
 				if t.has("join"):
-					welcome(g,t.join)
-					g.store()
-					g.show_found("%s %s לחבורה!"%[DB.SIS[t.join],"הצטרף" if DB.MALE[t.join] else "הצטרפה"],[["res://art/paper/face_%d.png"%t.join,DB.JOB[t.join],Color(DB.TINT[t.join]),1]],func():
-						if g.joined().size()>4:g.scr.open("sisters")))
-## A new companion arrives as strong as those who are already here.
+					joins(g,int(t.join)))
+static func joins(g,who:int):
+	welcome(g,who)
+	refresh(g.world)
+	g.store()
+	g.show_found("%s %s לחבורה!"%[DB.SIS[who],"הצטרף" if DB.MALE[who] else "הצטרפה"],[["res://art/paper/face_%d.png"%who,DB.JOB[who],Color(DB.TINT[who]),1]],func():
+		if g.joined().size()>4:g.scr.open("sisters"))
+## A new companion arrives as strong as those who are already here, and has practiced on the way.
 static func welcome(g,who:int):
 	if who in g.joined():return
 	var best=1
@@ -341,6 +352,11 @@ static func welcome(g,who:int):
 	var t=mini(9,int(g.S.seals))
 	if who>2:
 		for slot in 6:h.eq[slot]=[DB.TIER[t],0]
+	for b in DB.BRANCH[who]:
+		for at in 3:if int(h.lv)>=DB.NEED_LV[at+1]:h.use[str(b[1][at])]=maxi(DB.REVEAL,int(h.use.get(str(b[1][at]),0)))
+	for i in g.joined():
+		var k=Together.key(i,who)
+		g.S.pals[k]=maxi(3,Together.points(g.S,i,who))
 	g.S.joined.append(who)
 	if g.S.team.size()<4:g.S.team.append(who)
 	var s=g.stats(who)
@@ -361,11 +377,11 @@ static func face(g,key:String):
 	g.world.path=[]
 	if t.boss.has("keeper"):
 		var k=int(t.boss.keeper)
-		var rows=cast(g,t.pre)
+		var rows=cast(g,t.pre,int(t.who))
 		if g.difficulty()>0:for n in DB.BOSS_TRAIT[k]:rows.append(["lily","%s. %s"%DB.TRAIT[n]])
 		g.say(rows,func():g.begin({"foes":[k],"boss":k,"tale":key,"tier":float(t.tier),"first":0,"arena":"lair_"+str(t.region)}))
 		return
-	g.say(cast(g,t.pre),func():g.begin({"foes":[int(t.boss.id)]+t.boss.with,"tale":key,"elite":"tale","leader":t.boss.name,"tier":float(t.get("tier",DB.place_tier(g.S.map)+.2)),"first":0,"arena":g.S.map}))
+	g.say(cast(g,t.pre,int(t.who)),func():g.begin({"foes":[int(t.boss.id)]+t.boss.with,"tale":key,"elite":"tale","leader":t.boss.name,"tier":float(t.get("tier",DB.place_tier(g.S.map)+.2)),"first":0,"arena":g.S.map}))
 ## The first slime of the game says something before it jumps.
 static func meets(g,f)->bool:
 	if not f.has_meta("open"):return false
