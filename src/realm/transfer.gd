@@ -50,7 +50,7 @@ func dialog(saving:bool):
 	picker.access=FileDialog.ACCESS_FILESYSTEM
 	picker.file_mode=FileDialog.FILE_MODE_SAVE_FILE if saving else FileDialog.FILE_MODE_OPEN_FILE
 	picker.filters=PackedStringArray(["*.json ; Hermanas"])
-	picker.title="שמירת גיבוי" if saving else "פתיחת גיבוי"
+	picker.title=preload("res://src/realm/lang.gd").t("שמירת גיבוי" if saving else "פתיחת גיבוי")
 	picker.use_native_dialog=DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE)
 	g.add_child(picker)
 	picker.current_dir=OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)

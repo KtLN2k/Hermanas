@@ -50,6 +50,7 @@ func run():
 	g=Game.new()
 	g.conf.sound=0
 	g.conf.hard="hard" in OS.get_cmdline_user_args()
+	g.conf.legend="legend" in OS.get_cmdline_user_args()
 	g.conf.ease="story" in OS.get_cmdline_user_args()
 	var tactical="tactical" in OS.get_cmdline_user_args()
 	print("Mode ",DB.DIFFICULTY[g.difficulty()],"  tactical ",tactical)

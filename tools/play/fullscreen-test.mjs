@@ -54,5 +54,12 @@ for(const mode of ['touch','webkit','desktop','denied','standalone','unsupported
     await api.toggleFullscreen()
     assert.equal(api.fullscreen,true)
   }
+  assert.equal(api.lang,'he')
+  api.setLang('en')
+  assert.equal(api.lang,'en')
+  assert.equal(root.dir,'ltr')
+  assert(!/[א-ת]/.test(el('play').textContent+el('choose').textContent+document.title))
+  api.setLang('klingon')
+  assert.equal(api.lang,'en')
   console.log('Passed',mode)
 }

@@ -3,6 +3,7 @@ extends Node2D
 const DB=preload("res://src/realm/db.gd")
 const Doll=preload("res://src/realm/doll.gd")
 const K=preload("res://src/realm/kit.gd")
+const L=preload("res://src/realm/lang.gd")
 const GOLD=Color("#f3cf7e")
 const PALE=Color("#f7efd9")
 const SOFT=Color("#b9c3e2")
@@ -97,17 +98,40 @@ func invoke(z):
 var base=Transform2D.IDENTITY
 var exact=false            # true while a size was already fitted to its place
 const MID=Vector2(720,405)
+## English is read from the left. A window is painted by the same code, seen in a mirror that stands at x=c;
+## words and pictures are turned back one by one, so only their places change.
+var lensed=Transform2D.IDENTITY
+var mir=false
+func mirror(c:=720.0):
+	if not L.on:return
+	mir=true
+	base=lensed*Transform2D(Vector2(-1,0),Vector2(0,1),Vector2(2*c,0))
+	rest()
+func unmirror():
+	if not mir:return
+	mir=false
+	base=lensed
+	rest()
+## A picture that keeps its own left and right.
+func tex(x:Texture2D,r:Rect2,tint:=Color.WHITE,flip:=false):
+	if flip!=mir:
+		draw_set_transform_matrix(base*Transform2D(Vector2(-1,0),Vector2(0,1),Vector2(r.position.x*2+r.size.x,0)))
+		draw_texture_rect(x,r,false,tint)
+		rest()
+	else:draw_texture_rect(x,r,false,tint)
 func rest():draw_set_transform_matrix(base)
 func turned(p:Vector2,turn:=0.0,size:=Vector2.ONE):draw_set_transform_matrix(base*Transform2D(turn,size,0,p))
 func lens(on:bool):
 	var k=g.hud if on else 1.0
 	base=Transform2D(0,Vector2.ONE*k,0,MID*(1-k))
+	lensed=base
+	mir=false
 	g.extra=g.hud_extra if on else g.wide_extra
 	g.left_pad=Vector2(-g.extra.x,g.extra.y)
 	rest()
 ## Small print grows on a small screen.
 func bump(size:int)->int:
-	if exact or not g.small or size>=22 or base.x.x>1.15:return size
+	if exact or not g.small or size>=22 or absf(base.x.x)>1.15:return size
 	return ceili(size+(22-size)*.55)
 var models=[]
 var seen_at=[-1.0,-1.0,-1.0,-1.0,-1.0,-1.0,-1.0]
@@ -138,13 +162,14 @@ func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
 		d.P[Doll.MOUTH]=.15+.63*absf(sin(g.talk_t*12.5))
 		d.P[Doll.HT]+=1.8*sin(g.talk_t*4.3)
 		d.P[Doll.NOD]+=2.5*sin(g.talk_t*6.3)
-	d.paint(self,Transform2D(0,Vector2.ONE*size,0,foot))
+	d.paint(self,base*Transform2D(0,Vector2(-size if mir else size,size),0,foot))
+	rest()
 ## A sister in her own clothes, cut from the drawings that walk in the field.
 ## view: 0 facing us, 1 and 7 turned aside. joy: arms up. foot is where she stands.
 func painted(i:int,foot:Vector2,size:float,view:int,tint:=Color.WHITE,joy:=false,lean:=0.0,part:=1.0):
-	var tex=K.pic("res://art/paper/girl_%d_%d.png"%[i,9 if joy else view])
-	turned(foot,lean,Vector2.ONE*size)
-	draw_texture_rect_region(tex,Rect2(-120,-272,240,300*part),Rect2(0,0,720,900*part),tint)
+	var im=K.pic("res://art/paper/girl_%d_%d.png"%[i,9 if joy else view])
+	turned(foot,lean,Vector2(-size if mir else size,size))
+	draw_texture_rect_region(im,Rect2(-120,-272,240,300*part),Rect2(0,0,720,900*part),tint)
 	rest()
 var board=false            # true for the sheet of pinned pieces, which only paints when told
 func _ready():
@@ -172,6 +197,7 @@ func _draw():
 			lens(false)
 		return
 	g.paint(self)
+	unmirror()
 	var now=scope()
 	if now!=context:
 		context=now
@@ -240,15 +266,20 @@ func warmth(id:String,active:bool)->float:
 var marks={}
 var sign_=RegEx.create_from_string("(^|[^0-9])([+\\-−–])(?=[0-9])")
 func tidy(s:String)->String:
+	if L.on:return L.t(s)
 	if not marks.has(s):
 		if marks.size()>900:marks.clear()
 		marks[s]=sign_.sub(s,"$1\u200e$2",true)
 	return marks[s]
 func span(s:String,size:int)->float:return font.get_string_size(tidy(s),HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 func width(s:String,size:int)->float:return span(s,bump(size))
+## The size at which this word fits, before the setting for big letters: for a row of buttons that should match.
+func even(s:String,size:int,w:float)->int:
+	while size>12 and width(s,size)>w:size-=1
+	return size
 func fit(s:String,size:int,w:float)->int:
 	size=bump(size)
-	while size>11 and span(s,size)>w:size-=1
+	while size>9 and span(s,size)>w:size-=1
 	return size
 ## side: 0 centre (at is the middle), 1 right edge, -1 left edge. at.y is the middle of the line.
 ## Colours were chosen for a dark glass. On paper every light colour becomes an ink of the same hue.
@@ -272,11 +303,17 @@ func say(s:String,at:Vector2,size:=22,col:=PALE,side:=0,w:=0.0,edge:=true):
 	s=tidy(s)
 	var l=span(s,size)
 	var x=at.x-(l*.5 if side==0 else l if side==1 else 0.0)
+	if mir:
+		x=at.x-(l*.5 if side==0 else l if side==-1 else 0.0)
+		draw_set_transform_matrix(base*Transform2D(Vector2(-1,0),Vector2(0,1),Vector2(2*at.x,0)))
 	var p=Vector2(roundf(x),roundf(at.y+size*.35))
-	if edge:draw_string_outline(font,p+Vector2(0,1),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,maxi(3,int(size*.22)),Color(.03,.03,.13,.72*col.a),3,TextServer.DIRECTION_RTL)
-	draw_string(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,col,3,TextServer.DIRECTION_RTL)
+	var way=TextServer.DIRECTION_LTR if L.on else TextServer.DIRECTION_RTL
+	if edge:draw_string_outline(font,p+Vector2(0,1),s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,maxi(3,int(size*.22)),Color(.03,.03,.13,.72*col.a),3,way)
+	draw_string(font,p,s,HORIZONTAL_ALIGNMENT_LEFT,-1,size,col,3,way)
+	if mir:rest()
 func rows_of(s:String,size:int,w:float)->Array:
 	var out=[]
+	s=L.t(s)
 	for para in s.split("\n"):
 		var row=""
 		for word in para.split(" "):
@@ -288,6 +325,7 @@ func rows_of(s:String,size:int,w:float)->Array:
 	return out
 func lines(s:String,at:Vector2,size:int,w:float,col:=PALE,side:=1,gap:=1.42,limit:=99)->float:
 	var y=at.y
+	if limit<99:while size>12 and rows_of(s,size,w).size()>limit:size-=1       # a long sentence gets smaller letters, never a missing end
 	for r in rows_of(s,size,w).slice(0,limit):
 		say(r,Vector2(at.x,y),size,col,side)
 		y+=bump(size)*gap
@@ -391,33 +429,28 @@ func window(r:Rect2,title:="",a:=1.0):
 		night=false
 func pic(path:String,r:Rect2,tint:=Color.WHITE,flip:=false):
 	var x=K.pic(path)
-	if x==null:return
-	if flip:
-		turned(Vector2(r.position.x*2+r.size.x,0),0,Vector2(-1,1))
-		draw_texture_rect(x,r,false,tint)
-		rest()
-	else:draw_texture_rect(x,r,false,tint)
+	if x!=null:tex(x,r,tint,flip)
 func square(at:Vector2,s:float)->Rect2:return Rect2(at-Vector2(s,s)*.5,Vector2(s,s))
-func round_pic(tex:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
+func round_pic(im:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 	var pts=PackedVector2Array()
 	var uvs=PackedVector2Array()
 	for i in 40:
 		var d=Vector2.from_angle(TAU*i/40)
 		pts.append(at+d*rad)
 		uvs.append(uv.get_center()+d*uv.size*.5)
-	draw_colored_polygon(pts,tint,uvs,tex)
+	draw_colored_polygon(pts,tint,uvs,im)
 ## The picture of a hero, cut from the same sheet of paper as all the others.
 const PAPER=["#bcd6f2","#f6c6da","#c9e6c0","#c3cdf0","#f7c9ad","#c4e4f3","#bfe6da","#d9d3e6","#c9bce8"]
 const WASHI=["#7fb2e6","#f08fb4","#92c97c","#7f97ea","#ff9a63","#7fcdf0","#5fcdb4","#a7a0bd","#8b74c4"]
 func face(who:int,at:Vector2,rad:float,on:=false,grey:=false):
-	var tex=K.pic("res://art/paper/face_%d.png"%who)
+	var im=K.pic("res://art/paper/face_%d.png"%who)
 	if who in [3,4,5,6]:
 		var n=DB.look(g.S.party[who])
-		if n>0:tex=K.pic("res://art/paper/face_%d_%d.png"%[who,n])
+		if n>0:im=K.pic("res://art/paper/face_%d_%d.png"%[who,n])
 	var q=square(at,rad*2.0)
 	sheet(q.grow(5 if rad>20 else 3),Color.WHITE if not grey else Color("#e6dfd4"),3,7 if on else 4)
 	draw_rect(q,Color(PAPER[who]).darkened(.25 if grey else 0.0))
-	draw_texture_rect(tex,q,false,Color(.62,.6,.66) if grey else Color.WHITE)
+	tex(im,q,Color(.62,.6,.66) if grey else Color.WHITE)
 	tape(Vector2(at.x,q.position.y-4),rad*.9,-.09+.05*(who%4),Color(WASHI[who]) if not on else Color("#f4b73f"),maxf(7,rad*.3))
 	if on:draw_rect(q.grow(5 if rad>20 else 3),Color("#f4b73f"),false,3)
 func bar(r:Rect2,part:float,col:Color,text:="",ghost:=-1.0):
@@ -456,10 +489,11 @@ func button(id:String,r:Rect2,text:String,act:Callable,o:={})->bool:
 		size=fit(text,size,r.size.x-s-46)
 		exact=true
 		var l=width(text,size)+s+6
-		pic(o.icon,square(Vector2(x+l*.5-s*.5,q.get_center().y),s),Color(1,1,1,1 if on else .5))
-		say(text,Vector2(x-s*.5-3,q.get_center().y),size,word,0,0,false)
+		var k=-1.0 if L.on and not mir else 1.0
+		pic(o.icon,square(Vector2(x+k*(l*.5-s*.5),q.get_center().y),s),Color(1,1,1,1 if on else .5))
+		say(text,Vector2(x-k*(s*.5+3),q.get_center().y),size,word,0,0,false)
 		exact=false
-	else:say(text,q.get_center(),size,word,0,r.size.x-44,false)
+	else:say(text,q.get_center(),size,word,0,r.size.x-o.get("room",44),false)
 	night=was
 	if on:zone(id,r,act,o.get("snd","sfx_open"))
 	return h
@@ -486,11 +520,24 @@ func power_card(c:Vector2,path:String,name_:String,w:float,ok:=true,turn:=0.0,li
 	sheet(Rect2(c-Vector2(w,h)*.5,Vector2(w,h)),CREAM if ok else Color("#e3d8c6"),int(w*.08),lift,turn)
 	turned(c,turn)
 	draw_style_box(style(Color.TRANSPARENT,Color("#e2c897"),2 if w>70 else 1,int(w*.06)),Rect2(-Vector2(w,h)*.5+Vector2(3,3),Vector2(w-6,h-6)))
+	if mir:turned(c,turn,Vector2(-1,1))
 	draw_texture_rect(K.pic(path),Rect2(Vector2(-w*.43,-h*.5+w*.07),Vector2(w,w)*.86),false,Color.WHITE if ok else Color(.62,.6,.7))
 	rest()
 	var was=night
 	night=false
-	if name_!="":say(name_,c+Vector2(0,h*.5-w*.19).rotated(turn),int(w*.17),PALE if ok else SOFT,0,w-10)
+	if name_!="":
+		var size=int(w*.17)
+		var rows=[name_]
+		var as_is=exact
+		if span(name_,size-3)>w-8:                       # a long name takes two lines
+			exact=true
+			var small=size-2
+			while small>7 and (rows_of(name_,small,w-6).size()>2 or rows_of(name_,small,w-6).any(func(q):return span(q,small)>w-6)):small-=1
+			rows=rows_of(name_,small,w-6)
+			size=small+2
+		if rows.size()==1:say(name_,c+Vector2(0,h*.5-w*.19).rotated(turn),size,PALE if ok else SOFT,0,w-10)
+		else:for i in mini(2,rows.size()):say(rows[i],c+Vector2(0,h*.5-w*.27+i*w*.165).rotated(turn),size-2,PALE if ok else SOFT,0,w-6)
+		exact=as_is
 	if cost!="":badge(c+Vector2(w*.40,-h*.44).rotated(turn),cost,w*.24,Color("#d3e6fb"))
 	night=was
 func pin(p:Vector2,col:=Color("#ee5f7f")):
@@ -510,16 +557,20 @@ func badge(at:Vector2,s:String,size:float,col:Color):
 	say(s,at,int(size*.82),PALE)
 	exact=false
 func draw_tip():
+	mirror()
+	var spot=tip[1]
+	if mir:spot.position.x=1440-spot.end.x
 	var d=tip[0]
 	var body=rows_of(d[1],17,270)
 	var w=300.0
 	var h=52.0+body.size()*bump(17)*1.42
-	var p=Vector2(clampf(tip[1].get_center().x-w*.5,10,1430-w),tip[1].position.y-h-12)
-	if p.y<8:p.y=tip[1].end.y+12
+	var p=Vector2(clampf(spot.get_center().x-w*.5,10,1430-w),spot.position.y-h-12)
+	if p.y<8:p.y=spot.end.y+12
 	sheet(Rect2(p,Vector2(w,h)),NOTE,3,10)
 	tape(p+Vector2(w*.5,0),70,-.05,Color("#92c97c"))
 	say(d[0],p+Vector2(w-16,24),20,d[2] if d.size()>2 else GOLD,1,w-30)
 	lines(d[1],p+Vector2(w-16,52),17,270)
+	unmirror()
 func coins(at:Vector2,n:int,size:=24,col:=Color("#ffe07a"),side:=1):
 	var s=str(n)
 	var w=width(s,size)

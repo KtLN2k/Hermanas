@@ -35,7 +35,10 @@ static func sister(h)->bool:
 		if not whole(e[0],9):return false
 	if not h.get("sk") is Dictionary or not h.get("acc") is Dictionary:return false
 	for key in h.sk:
-		if not key is String or not key.is_valid_int() or str(int(key))!=key or not whole(int(key),11) or not whole(h.sk[key],DB.MAX_RANK):return false
+		if not key is String or not key.is_valid_int() or str(int(key))!=key or not whole(int(key),DB.CROWN) or not whole(h.sk[key],DB.MAX_RANK):return false
+	if h.has("mas"):                     # what powers specialise in came with the third book
+		if not h.mas is Dictionary:return false
+		for key in h.mas:if not key is String or not key.is_valid_int() or not whole(int(key),DB.CROWN) or not DB.MASTERY.has(h.mas[key]):return false
 	for a in DB.ACC:
 		var item=h.acc.get(a,"")          # the place for a weapon stone came later
 		if not item is String or (item!="" and (not DB.ITEM.has(item) or DB.ITEM[item][2]!=a)):return false

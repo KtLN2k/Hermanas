@@ -9,8 +9,9 @@ const Actor=preload("res://src/realm/actor.gd")
 const Trail=preload("res://src/realm/trail.gd")
 const Book=preload("res://src/realm/tales_book.gd")
 const White=preload("res://src/realm/white_book.gd")
+const Sewn=preload("res://src/realm/thread_book.gd")
 const Tower=preload("res://src/realm/tower.gd")
-static var TALES:Dictionary=Book.TALES.merged(White.TALES)       # new stories go at the end: S.flags.follow is a place in this list
+static var TALES:Dictionary=Book.TALES.merged(White.TALES).merged(Sewn.TALES)       # new stories go at the end: S.flags.follow is a place in this list
 
 ## Something small to pick up, floating in its own light.
 class Keepsake extends Node2D:
@@ -129,10 +130,10 @@ static func den_open(g,den:String)->bool:
 static func cast(g,rows:Array)->Array:return rows.filter(func(q):return not str(q[0]) in ["3","4","5","6"] or int(q[0]) in g.joined())
 ## A leader that waits in the open once the three things are found.
 static func waits(g,key:String)->bool:return TALES[key].has("boss") and not TALES[key].has("den") and state(g,key)==1 and count(g,key)==3
-## The chapter of the second book that comes now, or "".
+## The chapter of the second or the third book that comes now, or "".
 static func second(g)->String:
 	if not g.S.flags.has("end"):return ""
-	for key in White.TALES:if state(g,key)==1 or ready(g,key):return key
+	for key in White.TALES.keys()+Sewn.TALES.keys():if state(g,key)==1 or ready(g,key):return key
 	return ""
 static func hint(g,key:String)->String:
 	var t=TALES[key]
@@ -203,7 +204,7 @@ static func populate(w):
 	for key in TALES:
 		var t=TALES[key]
 		if t.get("den","")==w.id and state(g,key)==1 or t.region==w.id and waits(g,key):
-			var a=w.person("foe",int(t.boss.id),w.nearest(Vector2(t.boss.at[0],t.boss.at[1])),.66)
+			var a=w.person("boss",int(t.boss.keeper),w.nearest(Vector2(t.boss.at[0],t.boss.at[1])),.56) if t.boss.has("keeper") else w.person("foe",int(t.boss.id),w.nearest(Vector2(t.boss.at[0],t.boss.at[1])),.66)
 			a.set_meta("home",a.position)
 			a.set_meta("roam",false)
 			a.set_meta("tale",key)
@@ -301,7 +302,8 @@ static func told(g,key:String):
 	var d=t.get("gift",{}).duplicate()
 	d["b6"]=120+60*int(t.need)
 	g.gift(d,"דודידו למד משהו חדש!" if t.has("dudu") else "%s: שתי נקודות כוח"%DB.SIS[t.who] if t.who<7 else "נקודת כוח לכולם",[],func():
-		if key=="white9":g.scr.open("drawing"))
+		if key=="white9":g.scr.open("drawing")
+		elif key=="thread8":g.scr.open("string"))
 ## Fights that belong to a story end here instead of on the map.
 static func won(g,what:String):
 	match what:
@@ -357,6 +359,12 @@ static func sense(w):
 static func face(g,key:String):
 	var t=TALES[key]
 	g.world.path=[]
+	if t.boss.has("keeper"):
+		var k=int(t.boss.keeper)
+		var rows=cast(g,t.pre)
+		if g.difficulty()>0:for n in DB.BOSS_TRAIT[k]:rows.append(["lily","%s. %s"%DB.TRAIT[n]])
+		g.say(rows,func():g.begin({"foes":[k],"boss":k,"tale":key,"tier":float(t.tier),"first":0,"arena":"lair_"+str(t.region)}))
+		return
 	g.say(cast(g,t.pre),func():g.begin({"foes":[int(t.boss.id)]+t.boss.with,"tale":key,"elite":"tale","leader":t.boss.name,"tier":float(t.get("tier",DB.place_tier(g.S.map)+.2)),"first":0,"arena":g.S.map}))
 ## The first slime of the game says something before it jumps.
 static func meets(g,f)->bool:

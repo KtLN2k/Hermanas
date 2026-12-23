@@ -167,7 +167,7 @@ func opening():
 	print("opening done  level %d  lost %d  coins %d"%[int(g.S.party[2].lv),lost,int(g.S.coins)])
 ## Every personal story that can be told now.
 func stories():
-	for turn in 80:
+	for turn in 160:
 		var keys=Tales.TALES.keys().filter(func(k):return Tales.state(g,k)==1 or Tales.ready(g,k))
 		if keys.is_empty():return
 		var key=keys[0]
@@ -471,11 +471,17 @@ func run():
 	check(Tower.best(g)>=18,"the end of the story is enough for eighteen floors")
 	check(int(g.S.flags.get("dudu",0))>=2,"Dudido grew braver")
 	await quiet()
+	for k in g.S.calm.keys():if g.S.calm[k]<g.S.time:g.S.calm.erase(k)      # packs that woke up meanwhile are not kept
 	g.store()
 	var saved=JSON.stringify(JSON.parse_string(JSON.stringify(g.S)))
 	g.S=g.fresh()
 	g.restore()
-	check(JSON.stringify(JSON.parse_string(JSON.stringify(g.S)))==saved,"the save comes back whole")
+	var back=JSON.stringify(JSON.parse_string(JSON.stringify(g.S)))
+	if back!=saved:
+		for i in back.length():if i>=saved.length() or back[i]!=saved[i]:
+			print("   differs at ",i,": ",saved.substr(maxi(0,i-60),140)," | ",back.substr(maxi(0,i-60),140))
+			break
+	check(back==saved,"the save comes back whole")
 	print("RESULT ",bad.is_empty()," problems ",bad.size())
 	await preload("res://tests/cleanup.gd").release_game(g)
 	quit(0 if bad.is_empty() else 1)

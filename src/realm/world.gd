@@ -77,6 +77,8 @@ var last_stride=0.0
 var near=null
 var time=0.0
 var focus=null
+var glide=Vector2.ZERO      # how fast the reader's eye is moving
+var bend=1.0               # the side she last went round something
 var shake=0.0
 var reveal=0.0
 var frozen=false
@@ -104,7 +106,7 @@ func open(name:String,from:="",at=null):
 	target_foe=null
 	g.release_stick()
 	m=JSON.parse_string(FileAccess.get_file_as_string("res://data/maps/%s.json"%name))
-	m.foes+=DB.MORE.get(name,[])+DB.MORE3.get(name,[])+(DB.MORE4.get(name,[]) if g.S.flags.has("end") else [])
+	m.foes+=DB.MORE.get(name,[])+DB.MORE3.get(name,[])+(DB.MORE4.get(name,[]) if g.S.flags.has("end") else [])+(DB.MORE5.get(name,[]) if g.S.flags.has("tale:thread0") else [])
 	chapter=[];elite=null;tales=[];tale_boss=null;dudu=null;night=null;night_image=null
 	spots=[];people=[];doorways=[];cat=null;foes=[];tall=[];lamps=[];levers=[];spikes=[];gate_cells=[];gate=null;boss=null;path=[];goal=null;near=null;focus=null;strike=-1;leap=-1;air=0;reveal=0
 	cols=int(m.w)/cell
@@ -413,6 +415,7 @@ func place(from:String,at=null):
 	run=0
 	velocity=Vector2.ZERO
 	ahead=Vector2.ZERO
+	glide=Vector2.ZERO
 	last_stride=0.0
 	cam.position=p
 	cam.reset_smoothing()
@@ -528,6 +531,19 @@ func slide(delta:Vector2):
 		if fits(d.position+dy):d.position+=dy
 		else:velocity.y=0.0
 
+## Walking against a tree or a wall: go round it when there is a way round, and stand still when there is
+## none. Without this she would start and stop many times a second.
+func steer(v:Vector2)->Vector2:
+	var n=v.normalized()
+	var p=here()
+	if fits(p+n*5) and fits(p+n*2.5):return v
+	for a in [.45,.85,1.2]:
+		for s in [bend,-bend]:
+			var q=n.rotated(a*s)
+			if fits(p+q*5) and fits(p+q*12):
+				bend=s
+				return q*v.length()*maxf(.45,cos(a))
+	return Vector2.ZERO
 func desired(v:Vector2)->Vector2:
 	if v.is_zero_approx():return Vector2.ZERO
 	var power=v.length()
@@ -551,6 +567,12 @@ func step(dt):
 		return
 	var v=want()
 	if g.locked() or frozen:return
+	var facing=v
+	if leap<0 and path.is_empty() and not v.is_zero_approx():
+		v=steer(v)
+		if v.is_zero_approx():
+			velocity=Vector2.ZERO
+			turn(d,facing,dt)
 	var target=desired(v)
 	var brake=target.length_squared()<velocity.length_squared() or target.dot(velocity)<0
 	velocity=velocity.move_toward(target,(3900.0 if brake else 2250.0)*dt)
@@ -710,7 +732,7 @@ func creatures(dt):
 			w=0
 		if st=="hunt":
 			f.seen=maxf(0,f.seen-dt)
-			if f.seen<.6:go(f,p,172*dt)
+			if f.seen<.6:go(f,p,172*dt*(.4+.6*smoothstep(0,1,f.motion)))
 			f.look(p-f.position)
 			if d<50 and air<30 and not g.locked() and (strike<0 or f!=target_foe):
 				f.set_meta("state",st)
@@ -794,14 +816,26 @@ func fit_camera():
 	cam.zoom=Vector2.ONE*maxf(fill,.9 if m.biome=="room" else .95)
 func view(dt):
 	var look=velocity*.19 if not g.locked() else Vector2.ZERO
-	ahead=ahead.lerp(look,1.0-exp(-dt*5.0))
+	# looks ahead soon, and lets go slowly, so that stopping does not pull the page back
+	ahead=ahead.lerp(look,1.0-exp(-dt*(3.4 if look.length_squared()>ahead.length_squared() else 1.5)))
 	var to=here()+Vector2(0,-46)+ahead
 	if focus!=null:to=focus
 	var half=g.view_size*.5/cam.zoom*Vector2(.60,.66)      # the theatre may show the edge of the page
 	var a=Vector2(minf(half.x,m.w*.5),minf(half.y,m.h*.5))
 	var b=Vector2(maxf(m.w-half.x,m.w*.5),maxf(m.h-half.y,m.h*.5))
 	to=to.clamp(a,b)
-	cam.position=cam.position.lerp(to,1.0-exp(-dt*(3.2 if focus!=null else 7.0))).clamp(a,b)
+	# a spring that never swings past: it starts and stops softly at any frame rate
+	var w=2.0/(.42 if focus!=null else .17)
+	var x=w*dt
+	var e=1.0/(1.0+x+.48*x*x+.235*x*x*x)
+	var off=cam.position-to
+	var pull=(glide+off*w)*dt
+	glide=(glide-pull*w)*e
+	var next=to+(off+pull)*e
+	var held=next.clamp(a,b)
+	if held.x!=next.x:glide.x=0.0
+	if held.y!=next.y:glide.y=0.0
+	cam.position=held
 	shake=move_toward(shake,0,dt*26)
 	cam.offset=Vector2(sin(time*71),cos(time*57))*shake if not g.conf.reduce else Vector2.ZERO
 # ------------------------------------------------------------------ touching things

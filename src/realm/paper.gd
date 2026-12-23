@@ -223,6 +223,7 @@ func touch(p:Vector2)->Vector2:
 
 # ------------------------------------------------------------------ every frame
 func _process(dt):
+	dt=minf(dt,.05)                    # a page that took long to load is not a leap in time
 	t+=dt
 	var on_field=g.mode=="field"
 	field.visible=on_field
@@ -277,7 +278,11 @@ func dark_at(p:Vector2)->Color:
 	var w=g.world
 	if w.night_image==null:return Color.WHITE
 	var im:Image=w.night_image
-	return im.get_pixel(clampi(int(p.x/20),0,im.get_width()-1),clampi(int(p.y/20),0,im.get_height()-1)).lerp(Color.WHITE,.16)
+	var q=(p/20.0-Vector2(.5,.5)).clamp(Vector2.ZERO,Vector2(im.get_width()-1.01,im.get_height()-1.01))
+	var x=int(q.x)
+	var y=int(q.y)
+	var k=q-Vector2(x,y)
+	return im.get_pixel(x,y).lerp(im.get_pixel(x+1,y),k.x).lerp(im.get_pixel(x,y+1).lerp(im.get_pixel(x+1,y+1),k.x),k.y).lerp(Color.WHITE,.16)
 func walk(dt):
 	var w=g.world
 	var seen={}
@@ -462,7 +467,11 @@ func actor(c,a,p:Vector3,unit_:float,dt:float,lean:float,up:float):
 	var fl=a.mat.get_shader_parameter("flash")
 	c.put("flash",float(fl) if fl!=null else 0.0)
 	c.stretch=st
-	c.roll=tilt
+	# clips begin and end in the middle of a sway: ease into them instead of snapping
+	var ease_=1.0-exp(-dt*26.0)
+	lift=lerpf(float(c.get_meta("lift",lift)),lift,ease_) if a.clip!="" or absf(float(c.get_meta("lift",lift))-lift)<60 else lift
+	c.set_meta("lift",lift)
+	c.roll=lerpf(c.roll,tilt,ease_)
 	c.pitch=lerpf(-89.5,lean,up*(1.0-soft(gone*1.15)))
 	c.position=p+Vector3(0,lift*unit_+(.02 if gone>0 else 0.0),0)
 	c.put("fade",1.0 if gone>0 and gone<.92 else a.modulate.a if gone==0 else 0.0)
@@ -524,11 +533,17 @@ func girl(c,d,dt):
 	c.size=Vector2(160,200)*d.scale.x*U*GIRL
 	var wob=0.0
 	var hop=0.0
-	if q.name in ["walk","run"]:
-		var s=d.t/8.0*TAU
-		wob=(1.0 if sin(s*2.0)>0 else -1.0)*(3.4 if q.name=="run" else 2.2)
-		hop=absf(sin(s))*(9.0 if q.name=="run" else 4.0)
-	c.roll=move_toward(c.roll,wob+q.tilt,dt*160)
+	# the step grows out of standing still and fades back into it, and walking grows into running
+	var going=move_toward(float(c.get_meta("going",0.0)),1.0 if q.name in ["walk","run"] else 0.0,dt*7.5)
+	var haste=lerpf(float(c.get_meta("haste",0.0)),1.0 if q.name=="run" else 0.0,1.0-exp(-dt*9.0))
+	c.set_meta("going",going)
+	c.set_meta("haste",haste)
+	if going>0:
+		if q.name in ["walk","run"]:c.set_meta("beat",d.t/8.0*TAU)
+		var s=float(c.get_meta("beat",0.0))
+		wob=sin(s*2.0)*lerpf(2.3,3.5,haste)*going
+		hop=(.5-.5*cos(s*2.0))*lerpf(4.0,9.0,haste)*going
+	c.roll=lerpf(c.roll,wob+q.tilt,1.0-exp(-dt*24.0))
 	c.stretch=Vector2(2.0-q.tall,q.tall)
 	c.pitch=lerpf(-89,LEAN,rise(c)) if t-born<3 else LEAN
 	c.position=at3(d.position+q.lunge,q.lift*1.1+hop)
@@ -619,7 +634,7 @@ func aim_slots():
 			continue
 		# in a battle every frame counts; small animals are redrawn a few times a second, one after another
 		var beat=Engine.get_process_frames()
-		if q.has("duel") or (g.mode=="field" and beat%6==i%6 and absf(q.n.position.x-look_at_.x/U)<900 and absf(q.n.position.y-look_at_.z/U)<900) or beat<20:q.v.render_target_update_mode=SubViewport.UPDATE_ONCE
+		if q.has("duel") or (g.mode=="field" and beat%(5 if g.thrifty else 2)==i%(5 if g.thrifty else 2) and absf(q.n.position.x-look_at_.x/U)<900 and absf(q.n.position.y-look_at_.z/U)<900) or beat<20:q.v.render_target_update_mode=SubViewport.UPDATE_ONCE
 		var p=q.n.get_global_position()
 		q.v.canvas_transform=Transform2D(0,Vector2.ONE*q.s,0,Vector2(q.w*.5,q.w*q.foot)*q.s-p*q.s)
 func _physics_process(_dt):pass
@@ -694,6 +709,13 @@ func lay(f):
 	wing=cut(duel,K.pic("res://art/dudu.webp"),Vector2.ONE,.5)
 	wing.set_meta("d",.9)
 	wing.set_meta("b",t)
+## Somebody who joins in the middle of a battle.
+func join(u):
+	if duel_token!=g.fight.stage or duel_token==null:return
+	var c=cut(duel,u.node.tex,Vector2.ONE)
+	c.set_meta("d",0.0)
+	c.set_meta("b",t)
+	duel_cards.append([c,u])
 func battle(dt):
 	var f=g.fight
 	if f.stage==null or not is_instance_valid(f.stage):return
@@ -749,6 +771,11 @@ func glass(p:Vector2)->Vector2:return g.glass.affine_inverse()*onpage(eye.unproj
 
 # ------------------------------------------------------------------ scraps: every effect in the game
 const TONE={"fire":["flame_amber","flame_red","spark_gold"],"light":["star_gold","star_pale","spark_gold"],"ice":["crystal_ice","spark_ice","star_blue"],"shadow":["star_violet","moon_violet","spark_violet"],"rose":["petal_rose","heart_rose","petal_rose"],"nature":["leaf_green","leaf_green","leaf_amber"],"wind":["leaf_sea","spark_white","leaf_sea"]}
+static func shapes()->Array:
+	var out={}
+	for list in [TONE.values(),FOE,ACT.values(),AID.values()]:for a in list:for n in a:if not n in ["puff","burst","hit","swirl","pop","rain"]:out[n]=true
+	for n in ["slash_rose","slash_white","slash_violet","shield_green","shield_blue","sun_gold"]:out[n]=true
+	return out.keys()
 const FOE=[["drop_blue","drop_sea"],["disc_sand","bolt_gold"],["drop_green","leaf_green"],["flame_amber","flame_red"],["bolt_gold","spark_gold"],["drop_blue","drop_sea"],["slash_violet","moon_violet"],["crystal_ice","spark_ice"],["leaf_amber","flame_amber"],["star_violet","note_violet"],["leaf_green","petal_rose"],["star_gold","moon_pale"]]
 const ACT={0:["disc_sand","puff"],1:["leaf_green","puff"],3:["disc_white","puff"],4:["disc_sand","puff"],5:["star_gold","burst"],6:["spark_white","burst"],7:["pop_white","hit"],8:["spark_gold","burst"],10:["drop_green","burst"],11:["shield_blue","burst"],12:["disc_white","burst"],13:["star_gold","burst"],14:["star_violet","swirl"],16:["star_blue","swirl"],17:["spark_pale","burst"]}
 const AID={0:["heart_rose","swirl"],1:["star_blue","swirl"],2:["shield_blue","pop"],3:["shield_blue","pop"],4:["star_gold","rain"],5:["star_gold","swirl"],11:["heart_rose","swirl"]}

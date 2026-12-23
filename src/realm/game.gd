@@ -4,6 +4,7 @@ const Scenery=preload("res://src/realm/scenery.gd")
 const K=preload("res://src/realm/kit.gd")
 const Chimes=preload("res://src/realm/chimes.gd")
 const DB=preload("res://src/realm/db.gd")
+const L=preload("res://src/realm/lang.gd")
 const FX=preload("res://src/realm/fx.gd")
 const World=preload("res://src/realm/world.gd")
 const Fight=preload("res://src/realm/fight.gd")
@@ -39,7 +40,7 @@ var checkpoint=0.0
 var save_failed=false
 var save_path="user://hermanas-v3.json"
 var S={}
-var conf={"music":.8,"sound":.9,"clicks":.72,"reduce":false,"ease":false,"hard":false,"full":false,"big":false,"slot":0}
+var conf={"music":.8,"sound":.9,"clicks":.72,"reduce":false,"ease":false,"hard":false,"legend":false,"full":false,"big":false,"slot":0,"lang":"he"}
 var world
 var fight
 var ui
@@ -82,11 +83,30 @@ var air_name=""
 var intro=0.0
 var shut=false
 # Keep the existing "ease" preference on machines with an older configuration.
-func difficulty()->int:return 0 if conf.ease else 2 if conf.hard else 1
+func difficulty()->int:return 0 if conf.ease else 3 if conf.legend else 2 if conf.hard else 1
 func set_difficulty(level:int):
 	conf.ease=level==0
 	conf.hard=level==2
+	conf.legend=level==3
 	store_conf()
+## Hebrew or English. A new player gets the language of the device; a button on the title changes it.
+func speak_in(lang:String):
+	conf.lang=lang
+	L.choose(lang)
+	names_changed()
+	store_conf()
+func names_changed():
+	if ui==null:return
+	ui.marks={}
+	if cover:cover.words()
+	var api=transfer.bridge()
+	if api and api.setLang!=null:api.setLang(conf.lang)
+func first_language()->String:
+	if DisplayServer.get_name()=="headless":return "he"
+	var api=transfer.bridge()
+	if api and api.lang!=null:return str(api.lang)
+	var bias=int(Time.get_time_zone_from_system().bias)
+	return "he" if OS.get_locale_language() in ["he","iw"] or bias in [120,180] and OS.get_locale().ends_with("IL") else "en"
 # -1 is an unarmoured slot. Everyday clothes are drawn by the rig,
 # never sold, upgraded or counted as part of an armour set.
 func fresh()->Dictionary:
@@ -165,6 +185,7 @@ func _ready():
 	get_viewport().size_changed.connect(resize)
 	title()
 	resize()
+	if DisplayServer.get_name()!="headless":stock()
 	if get_tree().get_script()==null:presents()      # the tests go straight to the title
 ## Katalan Studio Presents: once, when the game is opened.
 var studio
@@ -278,6 +299,25 @@ func title():
 	music("theme")
 	veil=1
 	veil_to=0
+## Waits behind the veil until the pictures of a new page are in place and frames run evenly again.
+func steady():
+	if DisplayServer.get_name()=="headless":return
+	var good=0
+	var from=Time.get_ticks_msec()
+	while good<3 and Time.get_ticks_msec()-from<900:
+		await get_tree().process_frame
+		good=good+1 if get_process_delta_time()<.040 else 0
+## Pictures and sounds that the first battle needs, fetched one at a time while the title is shown.
+var larder=[]
+func stock():
+	larder=Paper.shapes().map(func(n):return "res://art/paper/%s.png"%n)
+	for n in ["sfx_hit","sfx_slash","sfx_magic","sfx_arrow","sfx_guard","sfx_perfect","sfx_heal","sfx_burst","sfx_battle","sfx_jump","sfx_shadow","sfx_beam","sfx_open","sfx_page","sfx_step","sfx_coin","sfx_chest","sfx_door","sfx_spot"]:larder.append(SOFT+n+".wav")
+	for n in ["battle","village","boss"]:larder.append(SOFT+n+".ogg")
+func fetch():
+	var path=larder.pop_back()
+	if path.ends_with(".png"):K.pic(path)
+	elif ResourceLoader.exists(path):kept.append(load(path))
+var kept=[]
 func locked()->bool:return busy or mode!="field" or talk.size()>0 or scr.name!="" or popup.size()>0
 func safe_checkpoint()->bool:
 	return mode=="field" and not busy and world!=null and not world.frozen and world.id==S.map and talk.is_empty() and popup.is_empty() and scr.name in ["","menu","transfer","slots"] and world.leap<0
@@ -324,7 +364,9 @@ func _process(dt):
 	S.time=float(S.time)+(dt if mode=="field" and scr.name=="" else 0.0)
 	intro+=dt
 	if mode=="prologue":prologue.age+=dt
-	veil=move_toward(veil,veil_to,dt*2.6)
+	if not larder.is_empty() and Engine.get_process_frames()%4==0:fetch()
+	var even=minf(dt,.034)
+	veil=move_toward(veil,veil_to,even*2.6)
 	if talk.size()>0:talk_t+=dt
 	for q in toasts:q[1]-=dt
 	toasts=toasts.filter(func(q):return q[1]>0)
@@ -594,6 +636,7 @@ func enter_field(resume:bool):
 	world.focus=null
 	arrive(S.map,"",Vector2(S.at[0],S.at[1]) if S.at is Array else null)
 	await get_tree().create_timer(.2).timeout
+	await steady()
 	veil_to=0
 	busy=false
 	if S.flags.get("open",0)>0:Tales.open_greet(self)
@@ -609,7 +652,8 @@ func travel(to:String,from:String):
 	veil_to=1
 	await get_tree().create_timer(.55).timeout
 	arrive(to,from)
-	await get_tree().create_timer(.35).timeout
+	await get_tree().create_timer(.3).timeout
+	await steady()
 	veil_to=0
 	veil_text=""
 	busy=false
@@ -652,7 +696,7 @@ func among(rows:Array)->Array:
 func speak(id:String,then:=Callable()):say(DB.STORY[id].duplicate()+Tales.voices(self,"story",id),then)
 func say(rows:Array,then:=Callable()):
 	release_stick()
-	talk=rows
+	talk=rows if not L.on else rows.map(func(q):return [q[0],L.t(str(q[1]))])
 	talk_at=0
 	talk_t=0
 	talk_done=then
@@ -996,6 +1040,9 @@ func rank(i:int,k:int)->int:return int(S.party[i].sk.get(str(k),0))
 ## Why a power cannot be learned yet ("" when it can).
 func learn_block(i:int,k:int)->String:
 	var h=S.party[i]
+	if k==DB.CROWN and rank(i,k)<DB.MAX_RANK:
+		if not DB.BRANCH[i].any(func(b):return rank(i,b[1][3])>0):return "קודם צריך לסיים ענף שלם"
+		if int(h.lv)<DB.CROWN_LV:return "נפתח בדרגה %d"%DB.CROWN_LV
 	if rank(i,k)>=DB.MAX_RANK:return "הכוח בדרגה הגבוהה ביותר"
 	for b in DB.BRANCH[i]:
 		var at=b[1].find(k)
@@ -1008,8 +1055,26 @@ func learn(i:int,k:int):
 	if learn_block(i,k)!="":return
 	S.party[i].pts-=1
 	S.party[i].sk[str(k)]=rank(i,k)+1
+	if k==DB.CROWN:deed("crown")
 	sound("sfx_magic")
 	toast("%s %s: %s, דרגה %d"%[DB.SIS[i],DB.word(i,"למדה","למד"),DB.SKILL[i][k][0],rank(i,k)],"skill/%d_%d.webp"%[i,k])
+## What a power of the highest rank specialises in: "pow", "sav", "ech" or "".
+func mastery(i:int,k:int)->String:return str(S.party[i].get("mas",{}).get(str(k),""))
+func mana(i:int,k:int)->int:return ceili(DB.SKILL[i][k][3]*(.6 if mastery(i,k)=="sav" else 1.0))
+func mastery_price(i:int,k:int)->int:return 2 if mastery(i,k)=="" else 1
+func master(i:int,k:int,way:String)->bool:
+	if rank(i,k)<DB.MAX_RANK or mastery(i,k)==way or not DB.MASTERY.has(way) or int(S.party[i].pts)<mastery_price(i,k):return false
+	S.party[i].pts=int(S.party[i].pts)-mastery_price(i,k)
+	if not S.party[i].has("mas"):S.party[i]["mas"]={}
+	S.party[i].mas[str(k)]=way
+	deed("master")
+	sound("sfx_magic")
+	toast("%s: %s"%[DB.SKILL[i][k][0],DB.MASTERY[way][0]],"skill/%d_%d.webp"%[i,k])
+	return true
+## Things done along the way that an errand may be counting.
+func deed(what:String,n:=1):
+	for q in S.quests:
+		if int(S.quests[q])>=0 and DB.QUEST[q][3]==what:S.quests[q]=mini(DB.QUEST[q][5],int(S.quests[q])+n)
 func can_pay(cost:Dictionary)->bool:
 	return int(S.coins)>=cost.coins and int(S.bag.get("b11",0))>=cost.ore and int(S.bag.get("b25",0))>=cost.iron and int(S.bag.get("b28",0))>=cost.feathers
 ## Revalidate on the button press, including the quoted level. Two quick presses
@@ -1112,7 +1177,10 @@ func encounter(f,first:int):
 	var n=int(f.get_meta("count"))+(1 if randf()<.35 and int(S.fights)>2 else 0)
 	n=mini(n,1 if crowd==1 else crowd+1)
 	for i in mini(n,4)-1:kinds.append(f.id if randf()<.6 or pool.is_empty() else pool.pick_random())
-	begin({"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":DB.arena(S.map),"from":f,"near":near_})
+	var spec={"foes":kinds,"tier":t+(.35 if S.map.begins_with("lair_") else 0.0),"first":first,"arena":DB.arena(S.map),"from":f,"near":near_}
+	if kinds.max()>57:spec.tier=9.6+randf()*.6            # what is sewn together does not belong to the region it is found in
+	if difficulty()>0 and int(S.seals)>0 and crowd>1 and not f.has_meta("trail") and randf()<[0.0,.17,.24,.32][difficulty()]:spec["captain"]=randi()%4
+	begin(spec)
 func begin(spec:Dictionary):
 	release_stick()
 	world.halt()
@@ -1132,6 +1200,7 @@ func begin(spec:Dictionary):
 	world.visible=false
 	sky.visible=false
 	fight.begin(spec,pic)
+	await steady()
 	veil_to=0
 	busy=false
 func fight_over(win:bool,spec:Dictionary,fled:=false):
@@ -1166,7 +1235,7 @@ func fight_over(win:bool,spec:Dictionary,fled:=false):
 		store()
 		Tower.won(self,spec.tower)
 		return
-	if win and spec.has("boss"):
+	if win and spec.has("boss") and not spec.has("tale"):
 		boss_calmed(spec.boss)
 		return
 	if win and spec.has("tale"):
@@ -1184,12 +1253,13 @@ func boss_meet(b):
 	for d in world.dolls:d.dir=4
 	var t=DB.place_tier(S.map)
 	var lines=DB.STORY["pre%d"%b.id].duplicate()
+	if difficulty()>0:for k in DB.BOSS_TRAIT[b.id]:lines.append(["lily","%s. %s"%DB.TRAIT[k]])
 	if t>=2:
 		lines.append(["lily","הנשק מהחותם יגיע ל%s. הנפח יוכל להכין את האחרים."%DB.SIS[int(S.lead)]])
 		if difficulty()>0:
-			var weakness=DB.EL_NAME[DB.BOSS[b.id][1]]+(" בתזמון טוב" if difficulty()==2 and t>=4 else "")
+			var weakness=DB.EL_NAME[DB.BOSS[b.id][1]]+(" בתזמון טוב" if difficulty()>=2 and t>=4 else "")
 			lines.append(["1","כשהשומר טוען מתקפה, נשתמש בכוח %s או נפגע פעמיים בתזמון מושלם. אם לא נספיק, אחת מאיתנו תוכל להגן על כולן."%weakness])
-			if difficulty()==2 and t>=6:
+			if difficulty()>=2 and t>=6:
 				lines.append(["2","מהטעינה השנייה ואילך כוח ההתקפה שלו עולה ב־15% בכל טעינה, עד 45%. נשמור את כוח האחיות לרגע הנכון."])
 	say(lines,func():begin({"foes":[b.id],"boss":b.id,"tier":t+.25,"first":0,"arena":S.map}))
 func keeper_weapons(t:int)->Array:
@@ -1255,6 +1325,8 @@ func restore()->bool:
 func load_conf():
 	var c=ConfigFile.new()
 	if c.load("user://hermanas-v3.cfg")==OK:for k in conf:conf[k]=c.get_value("a",k,conf[k])
+	else:conf.lang=first_language()
+	L.choose(conf.lang)
 	conf.slot=clampi(int(conf.slot),0,2)
 	if save_path.begins_with("user://hermanas-v3"):save_path=slot_path(int(conf.slot))
 	if conf.full and not OS.has_feature("web") and DisplayServer.get_name()!="headless":DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)

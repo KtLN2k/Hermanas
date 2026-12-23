@@ -163,6 +163,6 @@ func run():
 	await talk_out()
 	check(Tales.target(g).size()==2 and Tales.target(g)[1]!=null,"and knows where")
 	check(Tales.cast(g,White.TALES.white9.post).all(func(q):return not q[0] in ["3","4","5","6"]),"those who did not join stay silent")
-	check(Tales.TALES.keys().slice(-10)==White.TALES.keys(),"new stories stand at the end of the list")
+	check(Tales.TALES.keys().slice(-19,-9)==White.TALES.keys(),"new stories stand at the end of the list")
 	print("second book ","passed" if failed==0 else "FAILED %d"%failed)
 	quit(1 if failed else 0)

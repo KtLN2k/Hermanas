@@ -44,7 +44,7 @@ func _ready():
 	soft.shader=Shader.new()
 	soft.shader.code="shader_type canvas_item;\nuniform vec2 fade=vec2(0.0);\nvoid fragment(){vec4 c=texture(TEXTURE,UV);vec2 d=min(UV,1.0-UV);vec2 k=mix(vec2(1.0),smoothstep(vec2(0.0),max(fade,vec2(.0001)),d),step(vec2(.0005),fade));COLOR=vec4(c.rgb,c.a*k.x*k.y);}"
 	back.material=soft
-	back.texture=K.pic(ART)
+	back.texture=picture()
 	back.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	back.position=Vector2(720,405)
 	add_child(back)
@@ -57,6 +57,9 @@ func _ready():
 	petal_layer.front=true
 	add_child(petal_layer)
 
+## The painting carries the name of the game under its logo, once in each language.
+func picture()->Texture2D:return K.pic("res://art/ui/scene_title_en.webp" if get_parent().conf.lang=="en" and ResourceLoader.exists("res://art/ui/scene_title_en.webp") else ART)
+func words():if back:back.texture=picture()
 ## Screen position of a point of the painting.
 func pin(p:Vector2)->Vector2:
 	return back.position+(p-back.texture.get_size()*.5)*back.scale.x

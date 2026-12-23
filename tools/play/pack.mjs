@@ -21,8 +21,8 @@ for(let i=0;i<count;i++){
   pos+=36
   files.set(path,{entry:Buffer.from(src.subarray(start,pos)),data:src.subarray(offset,offset+size)})
 }
-assert(files.has('data/maps/bedroom.json') && files.has('art/realm/rig/0_0.json'))
-const keepUI=/^art\/ui\/(box|box_on|box_dim|pill|pill_on|plate|plate_on|white|gear|close|compass_ring|divider|fx_.*)\.png$|^art\/ui\/scene_title\.webp$/
+assert(files.has('data/en.json') && files.has('data/maps/bedroom.json') && files.has('art/realm/rig/0_0.json'))
+const keepUI=/^art\/ui\/(box|box_on|box_dim|pill|pill_on|plate|plate_on|white|gear|close|compass_ring|divider|fx_.*)\.png$|^art\/ui\/scene_title(_en)?\.webp$/
 for(const [name,file] of files){
   if(!name.endsWith('.import') || !name.startsWith('art/')) continue
   const path=name.slice(0,-7)

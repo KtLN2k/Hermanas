@@ -29,6 +29,7 @@ section{width:min(100vw,177.77778dvh);aspect-ratio:16/9;position:relative;contai
 button{color:#fff1cb;border:2px solid #fff9ea;font:700 clamp(16px,1.9cqw,34px) Arial;min-height:44px;min-width:20cqw;padding:.5cqw 2.7cqw;border-radius:100px;cursor:pointer;background:#5b26be;box-shadow:0 4px 0 #2c1168,0 8px 18px #0009;text-shadow:0 1px 3px #000;transition:filter .18s}
 button:focus-visible,button:hover{filter:brightness(1.25);outline:2px solid #ffefbb;outline-offset:4px}
 button:active{transform:translateY(2px)}
+#tongue{position:absolute;top:3%;inset-inline-end:2.5%;min-width:0;font-size:clamp(14px,1.5cqw,26px);padding:.4cqw 1.8cqw;background:#1c1440d9;border-color:#dbb871;box-shadow:none}
 p{font-weight:bold;font-size:clamp(12px,1.2cqw,21px);margin:.7cqw 0 0;line-height:1.35}
 #track{margin:auto;width:46%;height:clamp(10px,1cqw,17px);background:#17122e;border:1px solid #7c5fd0;border-radius:20px;padding:2px}
 #light{height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#facc15);box-shadow:0 0 10px #a78bfa;border-radius:20px;transition:width .2s}
@@ -48,7 +49,7 @@ p{font-weight:bold;font-size:clamp(12px,1.2cqw,21px);margin:.7cqw 0 0;line-heigh
 <div id="track" hidden><div id="light"></div></div>
 <p id="message" role="status" aria-live="polite"></p>
 </div>
-
+<button id="tongue" lang="en">English</button>
 </section>
 </main>
 <div id="safe"></div>
