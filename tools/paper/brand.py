@@ -1,8 +1,9 @@
 # Icon (the H of the logo) and the share picture, all from the game's own pictures.
 from PIL import Image,ImageFilter,ImageDraw,ImageChops
-import math,random,sys
+import io,math,random,subprocess,sys
 O=sys.argv[1]
-T=Image.open('art/ui/scene_title.webp').convert('RGB')
+# the letter comes from the painting as it was before it was cut into paper
+T=Image.open(io.BytesIO(subprocess.run(['git','show','c5fca5d:art/ui/scene_title.webp'],capture_output=True,check=True).stdout)).convert('RGB')
 box=(46,62,246,262)
 S=6
 crop=T.crop(box).resize((200*S,200*S),Image.LANCZOS)
@@ -55,6 +56,7 @@ def icon(n,pad,vine=True):
     return im.resize((n,n),Image.LANCZOS)
 icon(512,118).save('art/icon.png');icon(180,118).save('art/icon_180.png')
 # share picture 1200x630
+T=Image.open('art/ui/scene_title.webp').convert('RGB')
 w,h=T.size;nh=int(w*630/1200);top=20
 sh=T.crop((0,top,w,top+nh)).resize((1200,630),Image.LANCZOS);sh.save('art/share.jpg',quality=88);sh.save(O+'/share.png')
 Z=Image.new('RGBA',(1000,560),(230,230,235,255));i=Image.open('art/icon.png');Z.alpha_composite(i,(10,20))

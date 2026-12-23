@@ -155,15 +155,73 @@ func model(i:int,foot:Vector2,size:float,dir:int,tint:Color):
 		if change and not first and g.scr.name=="hero" and not g.conf.reduce:
 			d.act("nod",1.2)
 	d.dir=dir
-	d.light=tint
+	d.light=tint if i>2 else Color.WHITE
 	d.advance(minf(t-seen_at[i],.04))
 	seen_at[i]=t
 	if g.talk.size()>0 and g.talk[g.talk_at][0]==str(i) and g.talk_t*42<g.talk[g.talk_at][1].length():
 		d.P[Doll.MOUTH]=.15+.63*absf(sin(g.talk_t*12.5))
 		d.P[Doll.HT]+=1.8*sin(g.talk_t*4.3)
 		d.P[Doll.NOD]+=2.5*sin(g.talk_t*6.3)
-	d.paint(self,base*Transform2D(0,Vector2(-size if mir else size,size),0,foot))
+	if i>2:
+		d.paint(self,base*Transform2D(0,Vector2(-size if mir else size,size),0,foot))
+		rest()
+		return
+	# The sisters are jointed puppets: photographed on a small table, then cut out in one piece like everybody else.
+	if not cutouts.has(i):cutouts[i]=Cutout.new(self,d,Cutout.BOX,4.2)
+	var k=cutouts[i]
+	k.shoot()
+	turned(foot,0,Vector2(-size if mir else size,size))
+	draw_texture_rect(k.photo,Rect2(Cutout.BOX.position+Vector2(1.6,2.6),Cutout.BOX.size),false,Color(.2,.09,.2,.3*tint.a))
+	draw_texture_rect(k.photo,Cutout.BOX,false,tint)
 	rest()
+var cutouts={}
+## One puppet on its table: the first window paints it, the second trims it and leaves a cream margin.
+class Cutout:
+	const BOX=Rect2(-95,-185,190,210)
+	const TRIM="shader_type canvas_item;render_mode blend_disabled,unshaded;uniform vec2 px;
+void fragment(){vec4 c=texture(TEXTURE,UV);float body=smoothstep(0.72,0.9,c.a);float wide=0.0;float near=1.0;
+for(int i=0;i<18;i++){float a=float(i)*0.34907;vec2 d=vec2(cos(a),sin(a))*px;wide=max(wide,max(texture(TEXTURE,UV+d*11.0).a,texture(TEXTURE,UV+d*6.0).a));near=min(near,texture(TEXTURE,UV+d*3.4).a);}
+float edge=max(body,smoothstep(0.72,0.9,wide));float line=(1.0-smoothstep(0.6,0.95,near))*0.72;vec3 k=mix(c.rgb/max(c.a,0.01),vec3(0.24,0.12,0.09),line);
+COLOR=vec4(mix(vec3(1.0,0.976,0.918),k,body),edge);}"
+	class Puppet extends Node2D:
+		var doll
+		var at:Transform2D
+		func _draw():doll.paint(self,at)
+	var puppet:Puppet
+	var table:SubViewport
+	var trim:SubViewport
+	var photo:Texture2D
+	func _init(home:Node,doll,box:Rect2,sharp:float):
+		var size=Vector2i(box.size*sharp)
+		trim=SubViewport.new()
+		table=SubViewport.new()
+		for v in [trim,table]:
+			v.size=size
+			v.transparent_bg=true
+			v.disable_3d=true
+			v.render_target_update_mode=SubViewport.UPDATE_ONCE
+		home.add_child(trim)
+		trim.add_child(table)
+		puppet=Puppet.new()
+		puppet.doll=doll
+		puppet.at=Transform2D(0,Vector2.ONE*sharp,0,-box.position*sharp)
+		puppet.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		table.add_child(puppet)
+		var s=Sprite2D.new()
+		s.centered=false
+		s.texture=table.get_texture()
+		var code=Shader.new()
+		code.code=TRIM
+		var knife=ShaderMaterial.new()
+		knife.shader=code
+		knife.set_shader_parameter("px",Vector2.ONE/Vector2(size))
+		s.material=knife
+		trim.add_child(s)
+		photo=trim.get_texture()
+	func shoot():
+		puppet.queue_redraw()
+		table.render_target_update_mode=SubViewport.UPDATE_ONCE
+		trim.render_target_update_mode=SubViewport.UPDATE_ONCE
 ## A sister in her own clothes, cut from the drawings that walk in the field.
 ## view: 0 facing us, 1 and 7 turned aside. joy: arms up. foot is where she stands.
 func painted(i:int,foot:Vector2,size:float,view:int,tint:=Color.WHITE,joy:=false,lean:=0.0,part:=1.0):
@@ -428,8 +486,44 @@ func window(r:Rect2,title:="",a:=1.0):
 		say(title,Vector2(r.get_center().x,r.position.y-2),28,Color(1,1,1,a),0,0,false)
 		night=false
 func pic(path:String,r:Rect2,tint:=Color.WHITE,flip:=false):
+	if tint.v>.3 and (path.begins_with("foe/") or path.begins_with("boss/")):       # creatures are cut out too, wherever they are shown
+		var s=trimmed(path)
+		if s!=null:
+			var wide=r.grow_individual(r.size.x*.08,r.size.y*.08,r.size.x*.08,r.size.y*.08)
+			tex(s,Rect2(wide.position+Vector2(2,4),wide.size),Color(.2,.09,.2,.28*tint.a),flip)
+			tex(s,wide,tint,flip)
+			return
 	var x=K.pic(path)
 	if x!=null:tex(x,r,tint,flip)
+var stuck={}
+## A creature with a cream margin. It is trimmed once, and then kept as an ordinary picture.
+func trimmed(path:String)->Texture2D:
+	if DisplayServer.get_name()=="headless":return null
+	var im=K.pic(path)
+	if im==null:return null
+	if not stuck.has(path):
+		var size=im.get_size()*(250.0/maxf(im.get_width(),im.get_height()))
+		stuck[path]=[Cutout.new(self,Still.new(im,size),Rect2(-size*.58,size*1.16),1.0),Engine.get_process_frames()]
+	var q=stuck[path]
+	if q is Texture2D:return q
+	if Engine.get_process_frames()-q[1]<4:
+		q[0].shoot()
+		return q[0].photo
+	var done=q[0].photo.get_image()
+	if done==null or done.is_empty():return q[0].photo
+	done.generate_mipmaps()
+	q[0].trim.queue_free()
+	stuck[path]=ImageTexture.create_from_image(done)
+	return stuck[path]
+class Still:
+	var im:Texture2D
+	var size:Vector2
+	func _init(a:Texture2D,b:Vector2):
+		im=a
+		size=b
+	func paint(n:Node2D,at:Transform2D):
+		n.draw_set_transform_matrix(at)
+		n.draw_texture_rect(im,Rect2(-size*.5,size),false)
 func square(at:Vector2,s:float)->Rect2:return Rect2(at-Vector2(s,s)*.5,Vector2(s,s))
 func round_pic(im:Texture2D,at:Vector2,rad:float,uv:Rect2,tint:=Color.WHITE):
 	var pts=PackedVector2Array()
@@ -617,6 +711,34 @@ func star(p:Vector2,r:float,col:Color,turn:=0.0):
 		for v in q:o.append(p+(v-p)*1.26+Vector2(0,1))
 		draw_colored_polygon(o,Color(1,.98,.92,col.a) if col.s>.25 and col.v>.6 else Color(.93,.87,.76,col.a))
 	draw_colored_polygon(q,col if night or col.v>.6 else Color("#dccbb0",col.a))
+## Light, as paper has it: a sun cut out of two sheets.
+func halo(p:Vector2,size:float,col:Color):
+	var r=size*.36
+	var slow=0.0 if g.conf.reduce else t*.06
+	for k in 4:
+		var q=PackedVector2Array()
+		var n=[40,40,40,36][k]
+		var rad=[r+3,r+3,r-1,r*.66][k]
+		for i in n:q.append(p+(Vector2(2,5) if k==0 else Vector2.ZERO)+Vector2.from_angle(TAU*i/n+(slow if k<3 else -slow))*(rad if i%2==0 else rad*(.86 if k<3 else .95)))
+		draw_colored_polygon(q,[Color(.1,.04,.14,.22*col.a),Color(1,.976,.918,col.a),Color(col.lerp(CREAM,.3),col.a),Color(col.lerp(CREAM,.62),col.a)][k])
+## A night made of sheets: deep blue behind, stars pinned on it, and torn hills in front.
+func paper_night(low:=640.0):
+	var box:Rect2=g.screen
+	draw_rect(box,Color("#2a2153"))
+	for i in 52:star(Vector2(box.position.x+fposmod(i*197.3,box.size.x),box.position.y+fposmod(i*83.7,low-150-box.position.y)),3.0+i%4*1.7,Color(1,.93,.7,.4+.4*absf(sin(t*1.1+i*1.7))))
+	for k in 3:
+		var top=PackedVector2Array()
+		var x=box.position.x-30
+		while x<box.end.x+60:
+			top.append(Vector2(x,low-(2-k)*46+sin(x*.006+k*2.1)*22+sin(x*.017+k)*8))
+			x+=30
+		var lift=PackedVector2Array()
+		for q in top:lift.append(q-Vector2(0,5))
+		draw_polyline(lift,Color(.08,.03,.18,.28),12,true)
+		draw_polyline(top,Color("#fff6e2"),8,true)
+		top.append(Vector2(box.end.x+60,box.end.y+20))
+		top.append(Vector2(box.position.x-30,box.end.y+20))
+		draw_colored_polygon(top,[Color("#54479a"),Color("#43377f"),Color("#352a68")][k])
 ## A row of stitches.
 func divider(at:Vector2,w:float,a:=1.0):
 	var n=int(w/16)

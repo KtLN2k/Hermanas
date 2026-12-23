@@ -39,13 +39,20 @@ func sister(u,i:int,foot:Vector2,tint:Color,t:float):
 	var lean=sin(t*1.3+i*2)*.012+(sin(t*7)*.028 if speaks else 0.0)
 	var hop=absf(sin(t*4.4+i))*12 if page==3 else 0.0
 	if page==4:hop=26+sin(t*5+i*2)*14
-	u.draw_set_transform(foot,0,Vector2(1,.24))
-	u.draw_circle(Vector2.ZERO,78-hop*.6,Color(.04,.02,.1,.36))
+	u.draw_set_transform(foot,0,Vector2(1,.2))
+	u.draw_circle(Vector2.ZERO,78-hop*.6,Color(.2,.09,.2,.34))
 	var size=2.0 if i<2 else 2.16
 	u.painted(i,foot-Vector2(0,hop),size,[1,7,0][i],tint,page==4,lean)
 
 func notebook(u,p:Vector2,t:float):
 	u.draw_set_transform(p)
+	if page>=3:
+		var lift=Vector2(-60,-55+cos(t*2)*6)
+		var sun=(74.0 if page==3 else 128+sin(t*5)*8)
+		for k in 3:
+			var ray=PackedVector2Array()
+			for j in 32:ray.append(lift+Vector2.from_angle(TAU*j/32+t*.1)*[sun+4,sun,sun*.62][k]*(1.0 if j%2==0 else .84))
+			u.draw_colored_polygon(ray,[Color("#fff9ea"),Color("#ffd98a"),Color("#ffedbd")][k])
 	# Leather cover, layered page edges, pressed gold spine and a ribbon.
 	u.card(Rect2(-139,-43,278,98),Color("#653752"),GOLD,2,12,Color(0,0,0,.4),10)
 	u.draw_line(Vector2(90,23),Vector2(91,65),Color("#e14e61"),11,true)
@@ -73,29 +80,32 @@ func notebook(u,p:Vector2,t:float):
 			u.draw_arc(Vector2(-60,8),7+27*pulse,0,TAU,32,Color(ink,1-pulse),2,true)
 	if page>=3:
 		var lift=Vector2(-60,-55+cos(t*2)*6)
-		u.pic("res://art/ui/fx_glow.png",u.square(lift,180 if page==3 else 520+sin(t*5)*40),Color("#ffce68"))
-		u.star(lift,24 if page==3 else 40,Color("#fff7bc"),t*.4)
+		u.star(lift,24 if page==3 else 40,Color("#ffd65c"),t*.4)
 	u.draw_set_transform(Vector2.ZERO)
 
 func paint(u):
 	var g=u.g
 	var t=0.0 if g.conf.reduce else u.t
 	if room==null:room=Scenery.backdrop("bedroom")
-	var r=Scenery.fill(room,g.screen)
-	u.draw_texture_rect(room,r,false,Color("#e9def5"))
-	u.draw_rect(g.screen,Color(.05,.025,.14,.13))
-	# Warmth from the bedside lamp and a cooler pool of light at the window.
-	var lamp=r.position+r.size*Vector2(.67,.39)
-	u.pic("res://art/ui/fx_glow.png",u.square(lamp,315+sin(t*2.4)*13),Color(1,.69,.33,.43))
-	for j in 18:
-		var q=Vector2(42+fposmod(227*j+t*4,1360),132+fposmod(83*j-t*7,398))
-		u.star(q,2+j%4,Color(GOLD,.48+.24*sin(j+t*2)))
-	u.pic("res://art/ui/fx_glow.png",Rect2(305,-100,830,319),Color(.04,.035,.15,.78))
+	# The bedroom is a picture pasted on the page, and the girls stand in front of it.
+	u.draw_rect(g.screen,Color("#775590"))
+	u.sheet(Rect2(66,30,1308,760),Color("#fff6e2"),10,16)
+	var view=Rect2(84,48,1272,512)
+	var part=room.get_size()
+	var all=Scenery.fill(room,Rect2(Vector2.ZERO,view.size))
+	var k=part.x/all.size.x
+	u.draw_texture_rect_region(room,view,Rect2(-all.position*k,view.size*k),Color("#f3eafa"))
+	for j in 14:
+		var q=Vector2(120+fposmod(227*j+t*4,1200),150+fposmod(83*j-t*7,300))
+		u.star(q,5+j%4*1.6,Color(GOLD,.8))
+	u.tape(Vector2(92,52),120,-.72,Color("#f08fb4"))
+	u.tape(Vector2(1348,52),120,.72,Color("#7fb2e6"))
+	var title=u.width("ערב אחד, לפני השינה",34)+110
+	u.strip(Rect2(720-title*.5,20,title,66),Color(u.PINK))
 	u.night=true
-	u.say("ערב אחד, לפני השינה",Vector2(720,62),38,GOLD)
+	u.say("ערב אחד, לפני השינה",Vector2(720,53),34,Color.WHITE,0,0,false)
 	u.night=false
-	u.divider(Vector2(720,107),410,.85)
-	u.button("skip",Rect2(56,42,175,65),"דילוג",func():turn(g,true))
+	u.button("skip",Rect2(116,84,165,60),"דילוג",func():turn(g,true))
 	var row=PAGES[page]
 	for i in [0,1,2]:
 		var foot=[Vector2(440,521),Vector2(1000,521),Vector2(720,495)][i]

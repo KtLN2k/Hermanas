@@ -231,6 +231,9 @@
 - הפתיח של Katalan Studio: src/realm/studio.gd. הגזירות ב־art/studio נחתכות ב־tools/paper/studio.py. כל נגיעה מדלגת עליו.
 - הציורים: art/realm. סדנת הציור: node tools/painter/server.js. המנגינות: node tools/painter/score.js. קולות המקומות: node tools/painter/amb.js.
 - הבנות: חלקי הגוף ב־art/realm/rig, נחתכים בסדנה (?job=puppet). התנועות כתובות ב־src/realm/moves.gd, והבובה ב־src/realm/doll.gd. צילום תנוחות: tests/rig.gd.
+- כל הדמויות מצוירות באותה יד: `python3 tools/paper/one_hand.py` מצייר מחדש את הפנים של החברים ושל תושבי הכפר (עיניים, עור, שיער וקו דיו חום) ומוסיף את אותו קו לבנות. הוא קורא את הציורים הקודמים מהגיט, ולכן אפשר להריץ אותו שוב. מריצים אותו אחרון, אחרי `heroes.py` ו־`friends_two.py`.
+- תמונת הפתיחה נגזרת לשכבות נייר עם `python3 tools/paper/title_paper.py` (שתי השפות), ומפת הממלכה מודבקת מגזירות עם `python3 tools/paper/atlas.py`.
+- במסכים, הבובה של כל אחות נגזרת עם שוליים בצבע שמנת (`Cutout` ב־`src/realm/ui.gd`), וכך גם היצורים (`trimmed`). אור מצוירים כשמש גזורה (`halo`), ולילה כשכבות נייר (`paper_night`).
 - הפנים של הבנות זהות בכל מקום: `python3 tools/paper/one_face.py` לוקח ציור אחד לכל אחת ומשתמש בו בבובה, בתמונות ובשיחות.
 
 ### מיפוי למפתחים
