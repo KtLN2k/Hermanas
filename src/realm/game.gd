@@ -15,6 +15,7 @@ const Weather=preload("res://src/realm/weather.gd")
 const Paper=preload("res://src/realm/paper.gd")
 const Trail=preload("res://src/realm/trail.gd")
 const People=preload("res://src/realm/people.gd")
+const Shelf=preload("res://src/realm/shelf.gd")
 const Tales=preload("res://src/realm/tales.gd")
 const Tower=preload("res://src/realm/tower.gd")
 const Cover=preload("res://src/realm/cover.gd")
@@ -144,6 +145,8 @@ func set_team(list:Array):
 	sound("sfx_equip")
 func _ready():
 	transfer=Transfer.new(self)
+	Shelf.setup(transfer.bridge())
+	Shelf.look()
 	randomize()
 	S=fresh()
 	heal_all()
@@ -359,6 +362,7 @@ func sharpen(v:float):
 	var most=sqrt(2600000.0/maxf(1,px.x*px.y))
 	get_viewport().scaling_3d_scale=clampf(minf(sharp,most),.45,1)
 func _process(dt):
+	if K.waiting and Engine.get_process_frames()%12==0 and Shelf.look() and DisplayServer.get_name()!="headless":stock()
 	if DisplayServer.get_name()!="headless":ease_load(dt)
 	if safe_checkpoint():
 		checkpoint+=dt
@@ -596,7 +600,9 @@ func paint(u):
 		var e=veil*veil*(3-2*veil)
 		u.draw_rect(screen.grow(5),Color(.02,.02,.09,e))
 		if veil_text!="" and e>.6:
-			u.say(veil_text,Vector2(720,392),46,Color(1,.9,.65,(e-.6)*2.5))
+			u.night=true
+			u.say(veil_text,Vector2(720,392),42,Color(1,.93,.78,(e-.6)*2.5),0,0,false)
+			u.night=false
 			u.divider(Vector2(720,440),460,(e-.6)*2.5)
 # ------------------------------------------------------------------ places
 func start(resume:bool):
@@ -613,6 +619,7 @@ func start(resume:bool):
 		scr.load_slots()
 		toast("לא ניתן לקרוא את המסע. בחרו שמירה אחרת או ייבאו גיבוי.")
 		return
+	await gate(str(S.map) if resume else "meadow")
 	scr.close()
 	scr.page=0
 	if not resume:
@@ -656,6 +663,7 @@ func travel(to:String,from:String):
 	sound("sfx_door",-6)
 	veil_to=1
 	await get_tree().create_timer(.55).timeout
+	await gate(to)
 	arrive(to,from)
 	await get_tree().create_timer(.3).timeout
 	await steady()
@@ -667,7 +675,7 @@ func travel(to:String,from:String):
 const WAY={"e":Vector2.RIGHT,"w":Vector2.LEFT,"n":Vector2.UP,"s":Vector2.DOWN,"in":Vector2.UP,"out":Vector2.DOWN}
 var old_page:CanvasLayer
 func cross(to:String,from:String,side:String):
-	if conf.reduce or sideways or not WAY.has(side) or DisplayServer.get_name()=="headless":
+	if conf.reduce or sideways or not WAY.has(side) or DisplayServer.get_name()=="headless" or not Shelf.needs(to).is_empty():
 		await travel(to,from)
 		return
 	if busy:return
@@ -711,6 +719,21 @@ func cross(to:String,from:String,side:String):
 	create_tween().tween_property(ui,"modulate:a",1.0,.22)
 	busy=false
 	greet()
+## Waits, behind the veil, for the pictures of a place that have not come down yet. Hardly ever: they are fetched while playing.
+func gate(place:String,ask:=Shelf.needs):
+	if ask.call(place).is_empty():return
+	var api=transfer.bridge()
+	var all=",".join(ask.call(place))
+	veil_to=1
+	while true:
+		var left=ask.call(place)
+		if left.is_empty():break
+		var part=0
+		if api and api.want!=null:part=int(api.want(all))       # these first, and how much of them is here
+		veil_text="הדף הבא עוד מצטייר… %d%%"%part if part>=0 else "אין חיבור לאינטרנט. הדף יחכה."
+		await get_tree().create_timer(.2).timeout
+		if Shelf.look():stock()
+	veil_text=""
 func arrive(to:String,from:="",at=null):
 	world.visible=true
 	if cover:
@@ -1347,6 +1370,9 @@ func begin(spec:Dictionary):
 	busy=true
 	if S.map.begins_with("lair_") or S.map in ["mines"]:spec.arena=S.map
 	spec.arena=DB.arena(spec.arena)
+	if not Shelf.stage(spec.arena,Scenery.VIEWS).is_empty():
+		await gate(spec.arena,Shelf.stage.bind(Scenery.VIEWS))
+		veil_to=0
 	var pic=Scenery.backdrop(spec.arena)
 	sound("sfx_battle")
 	world.shake=0 if conf.reduce else 5
@@ -1367,6 +1393,7 @@ func fight_over(win:bool,spec:Dictionary,fled:=false):
 	busy=true
 	veil_to=1
 	await get_tree().create_timer(.45).timeout
+	if not win and not fled and S.rest is Array:await gate(str(S.rest[0]))
 	fight.clear()
 	fight.visible=false
 	world.visible=true

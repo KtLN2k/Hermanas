@@ -9,7 +9,7 @@ for(const mode of ['touch','webkit','desktop','denied','standalone','unsupported
   const root={}
   const document={
     getElementById(id){
-      if(!elements.has(id)) elements.set(id,{focus(){},hidden:id==='hint'})
+      if(!elements.has(id)) elements.set(id,{focus(){},style:{},hidden:id==='hint'})
       return elements.get(id)
     },
     documentElement:root,
@@ -31,6 +31,7 @@ for(const mode of ['touch','webkit','desktop','denied','standalone','unsupported
     matchMedia:q=>({matches:q.includes('coarse') && mode!=='desktop'}),
     innerWidth:840,innerHeight:400,clearTimeout(){},setTimeout(){},
     Engine:class {async startGame(){starts++}}
+    // the game wakes up by itself, before anybody touches the letter
   }
   window.WebAssembly=window.DecompressionStream=true
   vm.runInNewContext(source,env)

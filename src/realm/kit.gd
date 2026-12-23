@@ -2,9 +2,18 @@ extends RefCounted
 ## Shared pictures and shaders. Every texture is loaded once.
 const A="res://art/realm/"
 static var held={}
+static var waiting=false          # some pictures are still on their way (shelf.gd)
+static var blank:Texture2D
+static var asked={}               # what was wanted before it came
 static func pic(path:String)->Texture2D:
 	if not path.begins_with("res://"):path=A+path
-	if not held.has(path):held[path]=load(path) if ResourceLoader.exists(path) else null
+	if not held.has(path):
+		var here=ResourceLoader.exists(path)
+		if not here and waiting:          # an empty scrap for now; the picture is asked for again next time
+			if blank==null:blank=ImageTexture.create_from_image(Image.create(8,8,false,Image.FORMAT_RGBA8))
+			asked[path]=true
+			return blank
+		held[path]=load(path) if here else null
 	return held[path]
 static func forget(prefix:String):
 	for k in held.keys():

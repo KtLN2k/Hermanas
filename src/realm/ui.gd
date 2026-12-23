@@ -267,7 +267,7 @@ func _draw():
 			if focus_id=="" and g.scr.name=="ask":focus_id="a%d"%g.scr.safe_choice
 			var z=items[focus_index(items)]
 			focus_id=z.id
-			if keyboard:
+			if keyboard and g.veil<.9:
 				over=focus_id
 				var border=z.r.grow(4)
 				card(border,Color.TRANSPARENT,Color("#fff3aa"),3,16)

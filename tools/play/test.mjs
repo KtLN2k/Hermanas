@@ -33,8 +33,8 @@ db.close()
 const [input,out]=process.argv.slice(2)
 if(out){
   const data=JSON.parse(readFileSync(join(out,'files.js'),'utf8').split('=')[1].trim().slice(0,-1))
-  for(const [name,parts] of Object.entries(data.assets)){
-    const original=readFileSync(join(input,name==='index.pck'?'game.pck':name))
+  for(const [name,parts] of Object.entries({...data.assets,...data.packs})){
+    const original=readFileSync(name==='index.wasm'?join(input,name):join(input,'packs',(name==='index.pck'?'core':name)+'.pck'))
     let offset=0
     for(const part of parts){
       const stored=readFileSync(join(out,part.src))
@@ -44,7 +44,7 @@ if(out){
       offset+=bytes.length
     }
     assert.equal(offset,original.length)
-    assert.equal(offset,data.config.fileSizes[name])
+    if(data.assets[name]) assert.equal(offset,data.config.fileSizes[name])
     if(name.endsWith('wasm')) assert(WebAssembly.validate(original))
     console.log('Verified every byte of',name,offset)
   }

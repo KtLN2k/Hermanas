@@ -1,0 +1,17 @@
+{
+"about":"How the browser download is cut (tools/play/split.mjs) and what each place waits for (src/realm/shelf.gd). core opens the title, start is the evening before sleep and the meadow, village is everything that no other pack names, and the rest hold the pictures of the places listed.",
+"places":{
+"grove":["grove","lair_grove","berryhouse"],
+"garden":["garden","lair_garden","abbey","glasshouse"],
+"desert":["desert","lair_desert","citadel","springhouse"],
+"coast":["coast","lair_coast","lighthouse"],
+"lanterns":["lanterns","lair_lanterns","kiln","nightlibrary"],
+"castle":["castle","castlehall","castlesew","castlenursery","castletower"],
+"peaks":["peaks","lair_peaks","grotto","bearhut"],
+"ember":["ember","lair_ember"],
+"mines":["mines","lair_mines"],
+"temple":["temple","lair_temple"]},
+"start_places":["meadow","bedroom"],
+"core":["art/ui/","art/studio/","art/petal.png","art/icon.png","art/star.webp","art/paper/face_0.png","art/paper/face_1.png","art/paper/face_2.png","art/realm/loot/b18.","art/realm/loot/b19.","art/realm/loot/b20.","art/realm/loot/b21.","art/realm/loot/b22.","art/realm/loot/c20.","music/soft/theme.","music/amb_night.","music/soft/sfx_"],
+"start":["art/paper/","art/dudu.webp","art/world/idle2.","art/realm/scenery/spring.","art/realm/scenery/twilight.","art/realm/arena/atlas.","art/realm/rig/0_0.","art/realm/rig/0_head.","art/realm/rig/1_0.","art/realm/rig/1_head.","art/realm/rig/2_0.","art/realm/rig/2_head.","art/realm/rig/2_2.","art/realm/map/meadow","art/realm/map/bedroom","art/realm/prop/1.","art/realm/prop/2.","art/realm/prop/5.","art/realm/prop/9.","art/realm/prop/10.","art/realm/prop/11.","art/realm/prop/12.","art/realm/prop/16.","art/realm/prop/23.","art/realm/prop/24.","art/realm/furn/bed2.","art/realm/chest/0.","art/realm/foe/0.","art/realm/foe/1.","art/realm/walk/foe_1.","art/realm/sis/walk2","art/realm/sis/run2","art/realm/sis/jump2","art/realm/sis/idle2","art/realm/gear/2_0_","art/realm/gear/2_2_","art/realm/skill/2_","art/realm/loot/b","art/realm/loot/a14.","art/realm/loot/c17.","music/amb_birds.","music/soft/field.","music/soft/battle.","music/soft/victory.","music/victory."]
+}

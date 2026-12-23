@@ -8,6 +8,7 @@ godot --headless --import
 godot --headless --export-release Web ../build/index.html
 node tools/play/pack.mjs ../build/index.pck ../build/fat.pck
 python3 tools/play/slim.py ../build/fat.pck ../build/game.pck
+node tools/play/split.mjs ../build/game.pck ../build/packs
 node tools/play/build.mjs ../build ../web
 node tools/play/test.mjs ../build ../web
 node tools/play/fullscreen-test.mjs
@@ -19,7 +20,17 @@ godot --headless --fixed-fps 60 --script res://tests/portable.gd
 godot --headless --fixed-fps 60 --script res://tests/screens.gd
 ```
 
-Serve the resulting web directory over HTTPS. Use the root URL. The browser fetches the pack after the player presses the start button. The opening page is the closed Katalan Studio letter (letter.webp, a picture of the game's own intro at 0.7 seconds). Inside the browser the intro starts at that same moment, so the page and the game join without a jump. Render it again if studio.gd changes. The pack step targets the 4.8 v4 format, reuses source WebP bytes, keeps imported mip levels and removes art used only by earlier scenes, the painted effect sheets that the paper look never shows and WAV music that has a compressed twin. slim.py (needs Python with Pillow) recompresses mip copies and PNG drawings to high quality WebP and keeps the original wherever the difference would pass 38 dB for small copies or 42 dB for drawings. Together they take the pack from 154 MB to 79 MB. Pictures outside art/realm and art/paper are kept when the code names them in full (`res://art/button.webp`), and the pack step stops if one is missing. The pack can be checked without the export templates: `godot --headless --export-pack Web ../build/index.pck`, run pack.mjs and slim.py, then `godot --main-pack ../build/game.pck`. On an upright phone the opening page is turned by CSS and the game turns itself (`resize()` in game.gd). For link previews replace share.jpg in index.html with the full address of the site. The web shell requires WebGL 2 and DecompressionStream. IndexedDB stores local saves. The installed shortcut requires network access.
+Serve the resulting web directory over HTTPS. Use the root URL.
+
+## How it opens fast
+
+Only the engine and a small first pack are needed before the title, about 15 MB. They start downloading as soon as the page is open, and the game wakes up behind the closed letter, so opening it is usually just a tap. While the title, the evening before sleep and the meadow are played, the other packs come in one after another. `data/packs.json` says what each pack holds, `split.mjs` cuts them, `play.js` fetches them and `src/realm/shelf.gd` takes them in. A place whose pack is still on its way waits behind the veil with a percentage, and that pack jumps the queue. Parts are named after their contents and kept in Cache Storage, so a second visit downloads nothing. With the browser's data saver on, packs are fetched only when they are needed.
+
+When something new appears in the opening (before the village), add it to "start" in `data/packs.json`. A forgotten picture shows as an empty scrap until its pack arrives. `tests/packs.gd` checks the waiting.
+
+## Details
+
+ The opening page is the closed Katalan Studio letter (letter.webp, a picture of the game's own intro at 0.7 seconds). Inside the browser the intro starts at that same moment, so the page and the game join without a jump. Render it again if studio.gd changes. The pack step targets the 4.8 v4 format, reuses source WebP bytes, keeps imported mip levels and removes art used only by earlier scenes, the painted effect sheets that the paper look never shows and WAV music that has a compressed twin. slim.py (needs Python with Pillow) recompresses mip copies and PNG drawings to high quality WebP and keeps the original wherever the difference would pass 38 dB for small copies or 42 dB for drawings. Together they take the pack from 154 MB to about 80 MB. Pictures outside art/realm and art/paper are kept when the code names them in full (`res://art/button.webp`), and the pack step stops if one is missing. The pack can be checked without the export templates: `godot --headless --export-pack Web ../build/index.pck`, run pack.mjs and slim.py, then `godot --main-pack ../build/game.pck`. To play with packs arriving late, copy them one at a time into a folder: `godot --main-pack ../build/packs/core.pck -- --packs=/some/folder:start,village,grove`. On an upright phone the opening page is turned by CSS and the game turns itself (`resize()` in game.gd). For link previews replace share.jpg in index.html with the full address of the site. The web shell requires WebGL 2 and DecompressionStream. IndexedDB stores local saves. The installed shortcut requires network access.
 
 ## A private claude.ai page
 

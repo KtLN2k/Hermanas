@@ -1,30 +1,16 @@
 // Godot 4.8 Web only. Replace the leading WebP frame with the original WebP
 // without re-encoding. Preserve the imported mip chain and texture paths.
 import {readFileSync,readdirSync,writeFileSync} from 'node:fs'
-import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
-const src=readFileSync(process.argv[2])
-assert.equal(src.toString('ascii',0,4),'GDPC')
-assert.deepEqual([4,8,12,20].map(i=>src.readUInt32LE(i)),[4,4,8,2],'Expected Godot 4.8 unencrypted PCK v4')
-const base=Number(src.readBigUInt64LE(24))
-let pos=Number(src.readBigUInt64LE(32))
-const count=src.readUInt32LE(pos)
-pos+=4
-const files=new Map()
-for(let i=0;i<count;i++){
-  const start=pos,length=src.readUInt32LE(pos)
-  pos+=4
-  const path=src.toString('utf8',pos,pos+length).replace(/\0+$/,'')
-  pos+=length
-  const offset=base+Number(src.readBigUInt64LE(pos)),size=Number(src.readBigUInt64LE(pos+8))
-  assert.equal(src.readUInt32LE(pos+32),0)
-  pos+=36
-  files.set(path,{entry:Buffer.from(src.subarray(start,pos)),data:src.subarray(offset,offset+size)})
-}
+import {read,write} from './pck.mjs'
+const {head,files}=read(readFileSync(process.argv[2]))
 assert(files.has('data/en.json') && files.has('data/maps/bedroom.json') && files.has('art/realm/rig/0_0.json'))
 // Whole pictures that the code asks for by name (res://art/button.webp and others) always go along.
 const code=readdirSync('src/realm').filter(f=>f.endsWith('.gd')).map(f=>readFileSync('src/realm/'+f,'utf8')).join('\n')
 const named=new Set([...code.matchAll(/res:\/\/(art\/[\w\/]+\.(?:webp|png))/g)].map(m=>m[1]))
+// Regions whose battles stand before one of the sheets in art/realm/scenery have an older picture that nobody opens.
+const painted=new Set([...readFileSync('src/realm/scenery.gd','utf8').matchAll(/"(\w+)":\["\w+",\d,\d\]/g)].map(m=>`art/realm/arena/${m[1]}.webp`))
+assert.equal(painted.size,10)
 const keepUI=/^art\/ui\/(box|box_on|box_dim|pill|pill_on|plate|plate_on|white|gear|close|compass_ring|divider|fx_.*)\.png$|^art\/ui\/scene_title(_en)?\.webp$/
 for(const [name,file] of files){
   if(!name.endsWith('.import') || !name.startsWith('art/')) continue
@@ -32,7 +18,7 @@ for(const [name,file] of files){
   const target=file.data.toString().match(/^path="res:\/\/(.+)"$/m)?.[1]
   const tex=files.get(target)
   assert(tex,'Missing texture '+name)
-  if(/^art\/realm\/(fx|hd)\//.test(path) || !/^art\/(realm|paper|studio)\//.test(path) && !keepUI.test(path) && !named.has(path) && !/^art\/(star\.webp|dudu\.webp|petal\.png|icon\.png|world\/idle\d\.png)$/.test(path)){
+  if(/^art\/realm\/(fx|hd)\//.test(path) || painted.has(path) || !/^art\/(realm|paper|studio)\//.test(path) && !keepUI.test(path) && !named.has(path) && !/^art\/(star\.webp|dudu\.webp|petal\.png|icon\.png|world\/idle\d\.png)$/.test(path)){
     files.delete(name)
     files.delete(target)
     continue
@@ -57,21 +43,6 @@ for(const name of [...files.keys()]){
   files.delete(files.get(name).data.toString().match(/^path="res:\/\/(.+)"$/m)[1])
   files.delete(name)
 }
-const header=Buffer.from(src.subarray(0,base))
-const buffers=[header],index=[Buffer.alloc(4)]
-index[0].writeUInt32LE(files.size)
-let off=0
-for(const {entry,data} of files.values()){
-  const at=entry.length-36
-  entry.writeBigUInt64LE(BigInt(off),at)
-  entry.writeBigUInt64LE(BigInt(data.length),at+8)
-  createHash('md5').update(data).digest().copy(entry,at+16)
-  index.push(entry)
-  const padding=Buffer.alloc((16-data.length%16)%16)
-  buffers.push(data,padding)
-  off+=data.length+padding.length
-}
-header.writeBigUInt64LE(BigInt(base+off),32)
-const result=Buffer.concat([...buffers,...index])
+const result=write(head,files)
 writeFileSync(process.argv[3],result)
 console.log('Web pack',result.length,'bytes',files.size,'entries')

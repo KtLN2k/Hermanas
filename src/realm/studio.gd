@@ -24,6 +24,7 @@ var t=0.0
 var out_at=LEAVE
 var still=false                      # calm motion: the open sheet simply fades in and out
 var ended=false
+var closed                           # the page around the game, as long as its letter has not been opened
 var page:Page
 var bits:Texture2D
 var inside:Texture2D
@@ -39,6 +40,8 @@ func _ready():
 	outside=load(ART+"outside.webp")
 	ben=load(ART+"ben.webp")
 	still=g.conf.reduce
+	closed=g.transfer.bridge()
+	if closed and closed.opened==null:closed=null
 	if still:out_at=3.6
 	elif OS.has_feature("web"):t=START        # the page of the browser already shows the closed letter
 	page=Page.new()
@@ -48,6 +51,8 @@ func _ready():
 	add_child(page)
 func _process(dt):
 	if ended:return
+	if closed and not closed.opened:return        # in a browser the letter waits for a hand
+	closed=null
 	t+=minf(dt,.05)                  # the first frame after loading is long: do not jump over the opening
 	if t>=out_at+FADE:
 		ended=true
