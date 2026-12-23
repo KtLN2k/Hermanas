@@ -644,7 +644,6 @@ func pair_card(c:Vector2,who:Array,name_:String,w:float,ok:=true,turn:=0.0,lift:
 	for i in n:
 		var p=c+Vector2(((n-1)*.5-i)*s*.92,(-h*.13 if name_!="" else 0.0)+(3 if i%2==1 else -3)*w/100).rotated(turn)
 		var im=K.pic("res://art/paper/face_%d.png"%int(who[i]))
-		if int(who[i])>2 and DB.look(g.S.party[int(who[i])])>0:im=K.pic("res://art/paper/face_%d_%d.png"%[int(who[i]),DB.look(g.S.party[int(who[i])])])
 		sheet(square(p,s+5),Color.WHITE,3,2,turn+(.05 if i%2 else -.05))
 		tex(im,square(p,s),Color.WHITE if ok else Color(.62,.6,.7))
 	var was=night

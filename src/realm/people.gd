@@ -32,10 +32,10 @@ const LINES={
 ## The people of the houses on the way (guests_book.gd), by their place in DB.NPC and a hundred: the story, the keepsake,
 ## what it does, its picture, and where they live.
 const GUEST={
-123:["tea","כוס בטעם אוויר","ריפוי חזק יותר ב־10%.","loot/b17.webp","בבית התות שבחורש"],
+123:["tea","כפתור רזרבי","ריפוי חזק יותר ב־10%.","res://art/button.webp","בבית התות שבחורש"],
 124:["shyflower","עלה כותרת כחול","8% יותר מאנה לכולכן.","res://art/blue.webp","בחממה שבגן"],
 125:["shywell","אבן קרירה","הולכות מהר יותר ב־6%.","loot/b11.webp","בנווה שבמדבר"],
-126:["littlewave","קשר של ימאים","קשר הלב מתמלא מהר יותר ב־15%.","loot/b22.webp","במגדלור שעל החוף"],
+126:["littlewave","קשר של ימאים","קשר הלב מתמלא מהר יותר ב־15%.","res://art/spool.webp","במגדלור שעל החוף"],
 127:["yawns","פיהוק בצנצנת","2 מאנה בכל תור לכולכן.","res://art/cloud.webp","בספריית הלילה שביער"],
 128:["sheep","צמר שמחמם מבפנים","5% יותר חיים לכולכן.","res://art/cushion.webp","בבקתה שבפסגות"],
 129:["wings","נוצה שלא סופרים","3% יותר סיכוי להתחמק.","res://art/feather.webp","על הר הגחלת"],

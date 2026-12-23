@@ -102,6 +102,7 @@ func open(name:String,from:="",at=null):
 	if id!="" and id!=name:
 		K.forget("map/")
 	id=name
+	grid=null                      # the roads of the last map say nothing about this one
 	frozen=false
 	target_foe=null
 	g.release_stick()

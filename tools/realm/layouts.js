@@ -147,7 +147,7 @@ L.castle={name:'חצר הטירה',w:2400,h:1900,biome:'night',tune:'night',dark
  plaza:[[1200,1050,330,210]],
  path:[[110,[1200,1900],[1190,1500],[1200,1250]],[110,[1200,860],[1196,640],[1193,440]],[80,[880,1050],[560,1000],[430,760]],[80,[1520,1050],[1860,1010],[1990,780]]],
  pond:[[430,1430,210,120],[1980,1420,210,120]],
- put:[['b7',1200,430],['fountain',1200,1030],['shrine',860,1330],['flag',940,470],['flag',1460,470],['lamp',1040,700],['lamp',1360,700],['lamp',820,930],['lamp',1580,930],['lamp',1040,1390],['lamp',1360,1390],['bench0',0,0]].filter(p=>p[0]!=='bench0'),
+ put:[['b7',1200,430],['fountain',1200,1030],['shrine',860,1330],['flag',940,470],['flag',1460,470],['lamp',930,680],['lamp',1480,680],['lamp',820,930],['lamp',1580,930],['lamp',1040,1390],['lamp',1360,1390],['bench0',0,0]].filter(p=>p[0]!=='bench0'),
  exit:[{to:'lanterns',at:[1200,1900],side:'s'},{to:'castlehall',at:[1193,440],side:'n',gate:1}],
  foe:[[8,620,1240,2],[9,1800,1240,2],[41,1960,960,2]],npc:[],chest:[[330,640,0,'gear'],[2080,640,0,'potions']],letter:[],
  scatter:[['berry',18,170],['almond',7,260]],border:['almond','fir','almond']};
@@ -165,7 +165,7 @@ L.castlenursery=chamber('חדר הילדים של הטירה',{floor:'wood',wall
 const cottage=(name,to,o)=>Object.assign(chamber(name,o),{exit:[{to,at:[720,800],side:'out'}]});
 L.berryhouse=cottage('בית התות','grove',{floor:'wood',wallc:'red',rug:[[720,660,300,110,'red']],window:[[430,170],[1010,170]],
  put:[['shelfbread',300,345],['shelfpotion',1140,345],['table',700,700],['stool',560,690],['stool',840,690],['stool',700,770],['toys',1080,560],['plant',220,740],['plant',1220,740],['chestbox',330,560]]});
-L.glasshouse=cottage('חממת אלמה','garden',{floor:'marble',wallc:'cream',rug:[[720,670,260,100,'blue']],window:[[320,170],[720,170],[1120,170]],
+L.glasshouse=cottage('חממת דליה','garden',{floor:'marble',wallc:'cream',rug:[[720,670,260,100,'blue']],window:[[320,170],[720,170],[1120,170]],
  put:[['plant',230,390],['plant',360,380],['plant',500,390],['plant',640,380],['almond',1080,400,.6],['plant',1230,400],['plant',220,560],['plant',220,740],['plant',1220,740],['counter',1040,600],['barrel',360,740]]});
 L.springhouse=cottage('ביתן הנווה','desert',{floor:'sand',wallc:'red',rug:[[720,660,330,120,'red']],window:[[420,170],[1020,170]],
  put:[['pillar',300,430],['pillar',1140,430],['palm',220,520,.5],['palm',1220,520,.5],['table',1010,680],['stool',890,690],['stool',1130,690],['barrel',330,730],['shelfpotion',720,345]]});
